@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans:
+    "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+    "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+}
+
+/* Bottom padding that clears the iOS home indicator in standalone mode. */
+@utility pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), 0.75rem);
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+  color-scheme: light dark;
+}
+
+body {
+  overscroll-behavior-y: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  .leaflet-container {
+    background: #18181b;
+  }
+  .leaflet-tile-pane {
+    filter: brightness(0.7) contrast(1.15) saturate(0.7);
+  }
+}
