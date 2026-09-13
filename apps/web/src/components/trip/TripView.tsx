@@ -229,7 +229,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0 rounded-xl bg-zinc-50 px-2.5 py-1.5 dark:bg-zinc-800/60">
       <dt className="text-[11px] text-zinc-500">{label}</dt>
-      <dd className="truncate text-sm font-bold tabular-nums">{value}</dd>
+      <dd className="truncate text-[13px] font-bold tabular-nums sm:text-sm">{value}</dd>
     </div>
   );
 }

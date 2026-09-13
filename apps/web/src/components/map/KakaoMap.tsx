@@ -31,6 +31,7 @@ export default function KakaoMap({
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<kakao.maps.Map | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const boundsRef = useRef<kakao.maps.LatLngBounds | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -86,16 +87,31 @@ export default function KakaoMap({
         }),
       );
     }
-    if (!bounds.isEmpty()) map.setBounds(bounds, 48, 48, 48, 48);
+    boundsRef.current = bounds.isEmpty() ? null : bounds;
+    if (boundsRef.current) map.setBounds(boundsRef.current, 48, 48, 48, 48);
     return () => overlays.forEach((o) => o.setMap(null));
   }, [map, lines, markers]);
 
   useEffect(() => {
     const el = container.current;
     if (!map || !el) return;
-    const observer = new ResizeObserver(() => map.relayout());
+    // Same framing rule as the Leaflet map: refit on resize until the traveller moves the map.
+    let touched = false;
+    const markTouched = () => {
+      touched = true;
+    };
+    el.addEventListener("pointerdown", markTouched);
+    el.addEventListener("wheel", markTouched, { passive: true });
+    const observer = new ResizeObserver(() => {
+      map.relayout();
+      if (!touched && boundsRef.current) map.setBounds(boundsRef.current, 48, 48, 48, 48);
+    });
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      el.removeEventListener("pointerdown", markTouched);
+      el.removeEventListener("wheel", markTouched);
+    };
   }, [map]);
 
   return (

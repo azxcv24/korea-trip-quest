@@ -8,11 +8,13 @@ import { markerHtml } from "./markers";
 import type { MapViewProps } from "./types";
 
 const KOREA_CENTER: L.LatLngTuple = [36.4, 127.9];
+const FIT: L.FitBoundsOptions = { padding: [48, 48], maxZoom: 14 };
 
 export default function LeafletMap({ lines, markers, interactive = true }: MapViewProps) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
+  const boundsRef = useRef<L.LatLngBounds | null>(null);
 
   // Effects run in declaration order, so the drawing effects below always see the map.
   useEffect(() => {
@@ -26,10 +28,23 @@ export default function LeafletMap({ lines, markers, interactive = true }: MapVi
     }).addTo(map);
     layerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
-    const observer = new ResizeObserver(() => map.invalidateSize());
+    // Until the traveller pans or zooms, keep the route framed whenever the layout changes size
+    // (rotation, split view, or the map mounting before its flex container has settled).
+    let touched = false;
+    const markTouched = () => {
+      touched = true;
+    };
+    el.addEventListener("pointerdown", markTouched);
+    el.addEventListener("wheel", markTouched, { passive: true });
+    const observer = new ResizeObserver(() => {
+      map.invalidateSize();
+      if (!touched && boundsRef.current) map.fitBounds(boundsRef.current, { ...FIT, animate: false });
+    });
     observer.observe(el);
     return () => {
       observer.disconnect();
+      el.removeEventListener("pointerdown", markTouched);
+      el.removeEventListener("wheel", markTouched);
       map.remove();
       mapRef.current = null;
       layerRef.current = null;
@@ -78,7 +93,8 @@ export default function LeafletMap({ lines, markers, interactive = true }: MapVi
       }).addTo(layer);
       bounds.extend([marker.lat, marker.lng]);
     }
-    if (bounds.isValid()) map.fitBounds(bounds, { padding: [48, 48], maxZoom: 14 });
+    boundsRef.current = bounds.isValid() ? bounds : null;
+    if (boundsRef.current) map.fitBounds(boundsRef.current, FIT);
   }, [lines, markers]);
 
   return <div ref={container} className="isolate size-full" />;
