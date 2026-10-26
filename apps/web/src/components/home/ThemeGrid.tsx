@@ -48,11 +48,37 @@ export function ThemeGrid() {
               ))}
         </ul>
       )}
-      {health?.providers.includes("mock") && (
-        <p className="mt-4 text-xs text-zinc-500">
-          지금은 모의 교통 데이터로 동작합니다. API 키를 설정하면 실제 시간표로 경로를 찾습니다.
-        </p>
-      )}
+      {health && <DataSources health={health} />}
     </section>
+  );
+}
+
+function DataSources({ health }: { health: Health }) {
+  const sources = health.sources ?? [];
+  const live = sources.filter((s) => s.live);
+  const offline = sources.filter((s) => !s.live);
+  if (!live.length) {
+    return (
+      <p className="mt-4 text-xs leading-relaxed text-zinc-500">
+        지금은 API 키 없이 동작합니다. 노선(철도·고속·시외버스·여객선·제주 간선버스)은 실제 노선망 기준이지만
+        <b className="font-semibold"> 시각과 요금은 모의 데이터</b>라 실제와 다릅니다. 열차·버스 시간표는 TAGO, 도시 내
+        경로는 ODsay·TMAP, 장소 검색은 카카오 키를 설정하면 실제 데이터로 바뀝니다.
+      </p>
+    );
+  }
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
+      <span className="font-semibold text-zinc-600 dark:text-zinc-400">데이터</span>
+      {live.map((s) => (
+        <span key={s.id} className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+          {s.label}
+        </span>
+      ))}
+      {offline.map((s) => (
+        <span key={s.id} className="rounded-full bg-zinc-100 px-2 py-0.5 dark:bg-zinc-800">
+          {s.label}
+        </span>
+      ))}
+    </div>
   );
 }

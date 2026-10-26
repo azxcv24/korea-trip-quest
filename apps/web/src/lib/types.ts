@@ -13,6 +13,9 @@ export type Mode =
   | "flight"
   | "taxi";
 
+/** Where clock times come from: an operator timetable, an estimate, or invented mock data. */
+export type Timing = "scheduled" | "estimated" | "synthetic";
+
 export interface Place {
   name: string;
   lat: number;
@@ -33,6 +36,7 @@ export interface Leg {
   fare_krw: number | null;
   stop_count: number | null;
   path: [number, number][];
+  timing: Timing;
   duration_min: number;
 }
 
@@ -40,6 +44,8 @@ export interface Itinerary {
   id: string;
   provider: string;
   legs: Leg[];
+  quoted_fare_krw: number | null;
+  notes: string[];
   depart_at: string;
   arrive_at: string;
   duration_min: number;
@@ -48,6 +54,7 @@ export interface Itinerary {
   fare_krw: number | null;
   modes: Mode[];
   overnights: number;
+  timing: Timing;
 }
 
 export interface Constraints {
@@ -138,7 +145,16 @@ export interface Theme {
   places: Place[];
 }
 
+export interface SourceInfo {
+  id: string;
+  label: string;
+  role: "places" | "city" | "intercity" | "timetable";
+  /** real upstream data (false = built-in or mock data) */
+  live: boolean;
+}
+
 export interface Health {
   status: string;
   providers: string[];
+  sources: SourceInfo[];
 }

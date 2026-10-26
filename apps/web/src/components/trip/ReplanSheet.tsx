@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { ModeBadge } from "@/components/ModeBadge";
 import { PlaceSearch } from "@/components/PlaceSearch";
+import { TimingBadge } from "@/components/TimingBadge";
 import { Button, Chip, Sheet } from "@/components/ui";
 import { api } from "@/lib/api";
 import { fmtDuration, fmtTime, fromKstInput, toKstInput } from "@/lib/format";
@@ -113,6 +114,7 @@ function ReplanForm({ plan, currentIndex, online, busy, onSubmit, onSelectBackup
                       .map((leg, i) => (
                         <ModeBadge key={i} mode={leg.mode} label={leg.trip_ref ?? leg.line} />
                       ))}
+                    <TimingBadge timing={b.timing} />
                   </div>
                 </div>
                 <Button size="sm" onClick={() => onSelectBackup(b.id)} disabled={busy}>

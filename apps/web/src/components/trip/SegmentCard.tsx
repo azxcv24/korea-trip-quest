@@ -4,6 +4,7 @@ import { ArrowRight, Check, ChevronDown, CircleAlert, Moon, Shuffle, TriangleAle
 import { useState } from "react";
 
 import { ModeBadge } from "@/components/ModeBadge";
+import { TimingBadge } from "@/components/TimingBadge";
 import { Button, cx } from "@/components/ui";
 import { fmtDuration, fmtMonthDay, fmtTime, fmtWon } from "@/lib/format";
 import { routeSignature } from "@/lib/plan";
@@ -23,6 +24,7 @@ interface Props {
 export function SegmentCard({ segment: s, current, expanded, busy, onToggle, onSelectBackup }: Props) {
   const it = s.primary;
   const done = s.status === "done";
+  const notes = [...s.notes, ...(it?.notes ?? [])];
   return (
     <article
       className={cx(
@@ -69,6 +71,7 @@ export function SegmentCard({ segment: s, current, expanded, busy, onToggle, onS
                 {it.modes.map((m) => (
                   <ModeBadge key={m} mode={m} />
                 ))}
+                <TimingBadge timing={it.timing} />
                 {it.transfers > 0 && <span className="text-xs text-zinc-500">환승 {it.transfers}회</span>}
               </span>
             </>
@@ -87,9 +90,9 @@ export function SegmentCard({ segment: s, current, expanded, busy, onToggle, onS
 
       {expanded && (
         <div className="border-t border-zinc-100 p-4 dark:border-zinc-800">
-          {s.notes.length > 0 && (
+          {notes.length > 0 && (
             <ul className="mb-3 space-y-1">
-              {s.notes.map((note, i) => (
+              {notes.map((note, i) => (
                 <li key={i} className="flex gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">
                   <CircleAlert className="mt-px size-3.5 shrink-0" />
                   {note}
@@ -151,6 +154,7 @@ function BackupRow({
             {backup.modes.map((m) => (
               <ModeBadge key={m} mode={m} />
             ))}
+            <TimingBadge timing={backup.timing} />
           </span>
         </button>
         <Button size="sm" variant="secondary" onClick={onSelect} disabled={disabled}>

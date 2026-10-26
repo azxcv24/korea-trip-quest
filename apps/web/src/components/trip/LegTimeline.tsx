@@ -2,6 +2,7 @@ import { Moon } from "lucide-react";
 import { Fragment } from "react";
 
 import { ModeBadge } from "@/components/ModeBadge";
+import { TimingBadge } from "@/components/TimingBadge";
 import { cx } from "@/components/ui";
 import { fmtDistance, fmtDuration, fmtMonthDay, fmtTime, fmtWon, kstDate } from "@/lib/format";
 import { MODE_META } from "@/lib/modes";
@@ -44,6 +45,7 @@ export function LegTimeline({ itinerary }: { itinerary: Itinerary }) {
                   {leg.distance_m > 0 && <span>{fmtDistance(leg.distance_m)}</span>}
                   {leg.stop_count ? <span>{leg.stop_count}개 역·정류장</span> : null}
                   {!walk && leg.fare_krw != null && <span>{fmtWon(leg.fare_krw)}</span>}
+                  {!walk && leg.timing !== itinerary.timing && <TimingBadge timing={leg.timing} />}
                 </div>
               </div>
             </li>
