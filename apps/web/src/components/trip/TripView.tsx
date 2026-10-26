@@ -3,7 +3,7 @@
 import { ArrowLeft, Check, CircleAlert, Flag, LoaderCircle, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { MapView } from "@/components/map/MapView";
 import { ModeIcon } from "@/components/ModeBadge";
@@ -21,6 +21,7 @@ import {
   planTitle,
   swapBackupLocally,
 } from "@/lib/plan";
+import { applyShapes, shapeSegment } from "@/lib/shapes";
 import { loadPlan, savePlan } from "@/lib/storage";
 import type { Constraints, Plan, ReplanRequest } from "@/lib/types";
 
@@ -51,6 +52,42 @@ export default function TripView() {
       cancelled = true;
     };
   }, [id]);
+
+  // Real street shapes for walking/bus legs: the open segment first, then the rest in the
+  // background. Saved into the plan, so the map keeps them offline.
+  const planRef = useRef<Plan | null>(null);
+  useEffect(() => {
+    planRef.current = plan;
+  }, [plan]);
+  const planId = plan?.id;
+  const planVersion = plan?.version;
+  useEffect(() => {
+    const start = planRef.current;
+    if (!start || !online) return;
+    let cancelled = false;
+    const first = expanded ?? currentSegmentIndex(start);
+    const order = [...new Set([first, ...start.segments.map((s) => s.index)])];
+    void (async () => {
+      for (const index of order) {
+        if (cancelled) return;
+        let patches;
+        try {
+          patches = await shapeSegment(planRef.current ?? start, index);
+        } catch {
+          return; // API unreachable: keep straight lines
+        }
+        const latest = planRef.current;
+        if (!latest || latest.id !== start.id || !patches.length) continue;
+        const next = applyShapes(latest, patches);
+        planRef.current = next;
+        setPlan(next);
+        await savePlan(next);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [planId, planVersion, expanded, online]);
 
   useEffect(() => {
     if (!toast) return;

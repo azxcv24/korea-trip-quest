@@ -81,7 +81,7 @@ export default function KakaoMap({
         new kakao.maps.CustomOverlay({
           map,
           position,
-          content: markerHtml(marker, false),
+          content: markerHtml(marker),
           yAnchor: 1,
           zIndex: 3,
         }),

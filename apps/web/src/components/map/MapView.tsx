@@ -14,12 +14,12 @@ const KakaoMap = dynamic(() => import("./KakaoMap"), {
   ssr: false,
   loading: () => <MapPlaceholder />,
 });
-const LeafletMap = dynamic(() => import("./LeafletMap"), {
+const MapLibreMap = dynamic(() => import("./MapLibreMap"), {
   ssr: false,
   loading: () => <MapPlaceholder />,
 });
 
-/** Kakao Maps when a JavaScript key is configured, OpenStreetMap otherwise. */
+/** OpenStreetMap vector tiles (MapLibre) by default; Kakao Maps when its JavaScript key is set. */
 export function MapView(props: MapViewProps) {
-  return KAKAO_KEY ? <KakaoMap {...props} appKey={KAKAO_KEY} /> : <LeafletMap {...props} />;
+  return KAKAO_KEY ? <KakaoMap {...props} appKey={KAKAO_KEY} /> : <MapLibreMap {...props} />;
 }

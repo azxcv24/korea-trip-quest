@@ -26,12 +26,13 @@ from ktq.providers.network import NetworkProvider
 from ktq.providers.odsay import OdsayProvider
 from ktq.providers.tago import TagoClient, TagoTimetable
 from ktq.providers.tmap import TmapProvider
+from ktq.shapes import OsrmRouter, Shaper
 
 
 class SourceInfo(BaseModel):
     id: str
     label: str
-    role: str  # "places" | "city" | "intercity" | "timetable"
+    role: str  # "places" | "city" | "intercity" | "timetable" | "shapes"
     live: bool  # 실제 데이터인가 (False = 모의·내장 데이터)
 
 
@@ -41,6 +42,7 @@ class Services:
     places: PlaceSearch
     network: Network
     sources: list[SourceInfo]
+    shaper: Shaper = field(default_factory=lambda: Shaper(None))
     client: httpx.AsyncClient | None = None
     cache: Cache | None = None
     _closed: bool = field(default=False, repr=False)
@@ -62,14 +64,15 @@ def build_services(settings: Settings) -> Services:
         settings.odsay_api_key,
         settings.tmap_app_key,
     ]
-    client = build_client(settings.http_timeout_s) if any(keys) else None
-    cache = Cache(settings.cache_path) if settings.tago_service_key else None
+    osrm = settings.osrm_car_url or settings.osrm_foot_url
+    client = build_client(settings.http_timeout_s) if any(keys) or osrm else None
+    cache = Cache(settings.cache_path)
 
     network = build_network()
     sources: list[SourceInfo] = []
 
     live: list[TimetableSource] = []
-    if settings.tago_service_key and client is not None and cache is not None:
+    if settings.tago_service_key and client is not None:
         tago = TagoClient(client, settings.tago_service_key, cache)
         live.append(TagoTimetable(tago, network))
         sources.append(
@@ -122,8 +125,16 @@ def build_services(settings: Settings) -> Services:
             SourceInfo(id="gazetteer", label="내장 도시 목록", role="places", live=False)
         )
 
+    shaper = Shaper(None)
+    if osrm and client is not None:
+        shaper = Shaper(OsrmRouter(client, cache, settings.osrm_car_url, settings.osrm_foot_url))
+        sources.append(
+            SourceInfo(id="osrm", label="OSM 도로·보행로 경로선 (OSRM)", role="shapes", live=True)
+        )
+
     return Services(
         providers=providers,
+        shaper=shaper,
         places=PlaceSearch(kakao),
         network=network,
         sources=sources,

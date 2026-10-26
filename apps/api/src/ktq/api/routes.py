@@ -7,10 +7,10 @@ mutation, so the server never has to be reachable to *view* a plan and restarts 
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ktq.domain.constraints import PRESETS, ConstraintPreset
-from ktq.domain.models import Place, Plan, ReplanRequest, TripRequest
+from ktq.domain.models import Mode, Place, Plan, ReplanRequest, TripRequest
 from ktq.planner.engine import Planner, PlanningError
 from ktq.planner.themes import THEMES, Theme
 from ktq.providers.registry import Services, SourceInfo
@@ -95,3 +95,24 @@ async def select_backup(body: SelectBackupBody, planner: PlannerDep) -> Plan:
         return await planner.select_backup(body.plan, body.segment_index, body.itinerary_id)
     except PlanningError as e:
         raise HTTPException(422, str(e)) from e
+
+
+class ShapeLeg(BaseModel):
+    mode: Mode
+    path: list[tuple[float, float]] = Field(min_length=2, max_length=500)
+
+
+class ShapesRequest(BaseModel):
+    legs: list[ShapeLeg] = Field(max_length=40)
+
+
+class ShapesResponse(BaseModel):
+    available: bool  # False: 경로선 서버가 꺼져 있거나 잠시 쉬는 중 → 다시 묻지 않아도 된다
+    paths: list[list[tuple[float, float]] | None]
+
+
+@router.post("/shapes")
+async def shapes(body: ShapesRequest, services: ServicesDep) -> ShapesResponse:
+    """Street geometry for walking and road legs; None keeps the leg's existing line."""
+    paths = await services.shaper.shape_many([(leg.mode, leg.path) for leg in body.legs])
+    return ShapesResponse(available=services.shaper.available, paths=paths)

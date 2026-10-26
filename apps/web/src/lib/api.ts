@@ -1,6 +1,7 @@
 import type {
   ConstraintPreset,
   Health,
+  Mode,
   Place,
   Plan,
   ReplanRequest,
@@ -40,7 +41,15 @@ async function errorMessage(res: Response): Promise<string> {
   return res.status >= 500 ? "서버에 연결할 수 없어요" : `요청을 처리하지 못했어요 (${res.status})`;
 }
 
+export interface ShapesResult {
+  /** false: the street-geometry server is off or paused — stop asking for this session */
+  available: boolean;
+  paths: ([number, number][] | null)[];
+}
+
 export const api = {
+  shapes: (legs: { mode: Mode; path: [number, number][] }[]) =>
+    request<ShapesResult>("/shapes", { legs }),
   health: () => request<Health>("/health"),
   presets: () => request<ConstraintPreset[]>("/presets"),
   themes: () => request<Theme[]>("/themes"),

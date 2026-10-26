@@ -70,6 +70,9 @@ class Leg(BaseModel):
     stop_count: int | None = None
     path: list[tuple[float, float]] = Field(default_factory=list, description="(lat, lng) 목록")
     timing: Timing = Timing.ESTIMATED
+    shaped: bool = Field(
+        False, description="path가 실제 도로·보행로 모양인지 (아니면 정류장 사이 직선)"
+    )
 
     @computed_field
     @property

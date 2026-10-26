@@ -37,6 +37,8 @@ export interface Leg {
   stop_count: number | null;
   path: [number, number][];
   timing: Timing;
+  /** path follows real streets/footpaths (otherwise straight lines between stops) */
+  shaped?: boolean;
   duration_min: number;
 }
 
@@ -148,7 +150,7 @@ export interface Theme {
 export interface SourceInfo {
   id: string;
   label: string;
-  role: "places" | "city" | "intercity" | "timetable";
+  role: "places" | "city" | "intercity" | "timetable" | "shapes";
   /** real upstream data (false = built-in or mock data) */
   live: boolean;
 }

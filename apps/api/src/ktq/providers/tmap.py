@@ -166,6 +166,7 @@ def to_itinerary(plan: dict[str, Any], q: RouteQuery, provider: str) -> Itinerar
                 distance_m=meters,
                 stop_count=max(0, len(stations) - 1) or None if mode is not Mode.WALK else None,
                 path=shape or [(a.lat, a.lng), (b.lat, b.lng)],
+                shaped=len(shape) > 2,
                 timing=Timing.ESTIMATED,
             )
         )

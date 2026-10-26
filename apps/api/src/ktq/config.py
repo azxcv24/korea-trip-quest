@@ -20,3 +20,8 @@ class Settings(BaseSettings):
     http_timeout_s: float = 10.0
     # 이 거리(직선 km)까지만 ODsay·TMAP 도시 내 경로를 묻는다. 그 너머는 자체 노선망이 맡는다.
     city_route_max_km: float = 60.0
+
+    # 지도 경로선을 실제 도로·보행로 모양으로 (OSRM 호환 서버). 비우면 끈다.
+    # 기본값은 FOSSGIS 공개 서버(공정 사용) — 많이 쓰면 자체 OSRM을 띄워 바꿀 것.
+    osrm_car_url: str | None = "https://routing.openstreetmap.de/routed-car"
+    osrm_foot_url: str | None = "https://routing.openstreetmap.de/routed-foot"

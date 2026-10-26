@@ -18,6 +18,7 @@ from ktq.timeutil import KST, as_kst
 
 HOP_LINES = {Mode.CITY_BUS: "시내버스 (노선 미정)", Mode.SUBWAY: "지하철 (노선 미정)"}
 HOP_FARE = 1500
+RAIL_MODES = {Mode.TRAIN_HIGH_SPEED, Mode.TRAIN_NORMAL}
 BOARDING_MIN = {Mode.TRAIN_HIGH_SPEED: 10, Mode.TRAIN_NORMAL: 10, Mode.FERRY: 30}
 
 
@@ -160,7 +161,8 @@ class NetworkProvider:
                     arrive_at=run.arrive_at,
                     distance_m=round(self.net.ride_km(step) * 1000),
                     fare_krw=run.fare_krw,
-                    stop_count=step.j - step.i if len(svc.stops) > 2 else None,
+                    # 철도는 정차역 목록이 실제 정차 패턴이지만 버스는 주요 정류장만 알고 있다
+                    stop_count=step.j - step.i if svc.mode in RAIL_MODES else None,
                     path=self.net.ride_path(step),
                     timing=run.timing,
                 )
