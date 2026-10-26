@@ -1,10 +1,11 @@
 from fastapi.testclient import TestClient
+from support import offline_settings
 
 from ktq.main import create_app
 
 
 def test_plan_lifecycle_round_trips_through_the_client() -> None:
-    client = TestClient(create_app())
+    client = TestClient(create_app(offline_settings()))
     assert client.get("/api/health").json()["status"] == "ok"
 
     presets = {p["id"]: p for p in client.get("/api/presets").json()}
@@ -53,7 +54,7 @@ def test_plan_lifecycle_round_trips_through_the_client() -> None:
 
 
 def test_plan_needs_a_destination() -> None:
-    client = TestClient(create_app())
+    client = TestClient(create_app(offline_settings()))
     seoul = client.get("/api/places", params={"q": "서울"}).json()[0]
     res = client.post("/api/plans", json={"start": seoul, "depart_at": "2026-10-03T08:00:00+09:00"})
     assert res.status_code == 422

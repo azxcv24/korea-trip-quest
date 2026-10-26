@@ -1,8 +1,6 @@
 from datetime import date, datetime, timedelta
 from itertools import pairwise
 
-import pytest
-
 from ktq.domain.constraints import PRESETS_BY_ID, violations
 from ktq.domain.models import (
     Constraints,
@@ -21,11 +19,6 @@ from ktq.providers.mock import MockProvider
 from ktq.timeutil import KST
 
 DEPART = datetime(2026, 10, 3, 8, 0, tzinfo=KST)
-
-
-@pytest.fixture
-def planner() -> Planner:
-    return Planner([MockProvider()])
 
 
 def trip(start: str, end: str, preset: str, *waypoints: str, **kw) -> TripRequest:

@@ -1,21 +1,28 @@
-"""Deterministic synthetic transit network for developing without API keys.
+"""Deterministic synthetic *city* transit (시내·마을버스, 지하철) for developing without API keys.
 
-Every number here is invented; it only needs to look plausible enough to exercise the planner,
-backup selection and the UI. Real provider adapters replace it once API keys are configured.
+Every line number and time here is invented. Intercity travel (철도·고속/시외버스·여객선) is the
+network provider's job; this one only fills the gap a real city-routing API (ODsay·TMAP) would
+cover, plus long 시내버스 relays that no API offers yet. Subways only appear inside areas that
+actually have urban rail.
 """
 
 from __future__ import annotations
 
 import hashlib
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta
 from itertools import pairwise
 
-from ktq.domain.models import Constraints, Itinerary, Leg, Mode, Place
+from ktq.domain.models import Constraints, Itinerary, Leg, Mode, Place, Timing
 from ktq.geo import distance_km, lerp
+from ktq.network.regions import same_metro_area
 from ktq.providers.base import RouteQuery
 from ktq.timeutil import KST, as_kst
+
+# 실제 노선 데이터가 있는 구간이면 True → 모의 노선을 만들지 않는다 (예: 제주 간선버스)
+Covered = Callable[[Place, Place, Mode], bool]
 
 WALK_M_PER_MIN = 75
 BOARDING_BUFFER_MIN = 5
@@ -26,9 +33,8 @@ STOP_SPACING_KM = {
     Mode.VILLAGE_BUS: 0.4,
     Mode.CITY_BUS: 0.6,
     Mode.SUBWAY: 1.4,
-    Mode.TRAIN_NORMAL: 12.0,
-    Mode.TRAIN_HIGH_SPEED: 60.0,
 }
+SUBWAY_LINES = {"수도권": 9, "부산·울산권": 4, "대구권": 3, "광주": 1, "대전": 1}
 
 
 @dataclass(frozen=True)
@@ -53,11 +59,6 @@ SERVICES: tuple[Service, ...] = (
     Service(Mode.VILLAGE_BUS, "마을버스 정류장", 0.8, 4, 15, 1.4, 12, 1200, 0, 150, time(6, 0), time(22, 30)),
     Service(Mode.SUBWAY, "역", 2, 40, 33, 1.3, 6, 1400, 20, 500, time(5, 30), time(23, 30)),
     Service(Mode.CITY_BUS, "버스정류장", 1, 700, 22, 1.35, 15, 1500, 0, 250, time(5, 30), time(23, 0), hop_km=30),
-    Service(Mode.INTERCITY_BUS, "시외버스터미널", 25, 350, 65, 1.25, 50, 3000, 95, 700, time(6, 0), time(21, 0)),
-    Service(Mode.EXPRESS_BUS, "고속버스터미널", 90, 450, 80, 1.2, 40, 4000, 85, 900, time(6, 0), time(23, 0)),
-    Service(Mode.TRAIN_HIGH_SPEED, "역", 110, 500, 160, 1.2, 50, 8000, 150, 1000, time(5, 15), time(22, 30)),
-    Service(Mode.TRAIN_NORMAL, "역", 30, 500, 70, 1.25, 110, 2600, 50, 1000, time(5, 40), time(22, 0)),
-    Service(Mode.FERRY, "여객선터미널", 5, 300, 30, 1.1, 180, 8000, 300, 600, time(7, 0), time(18, 0)),
 )
 # fmt: on
 
@@ -99,26 +100,9 @@ def _line(svc: Service, a: Place, b: Place, route: int) -> str:
             return f"{100 + route % 900}번"
         case Mode.VILLAGE_BUS:
             return f"마을 {1 + route % 30}"
-        case Mode.SUBWAY:
-            return f"{1 + route % 9}호선"
-        case Mode.TRAIN_HIGH_SPEED:
-            return "KTX"
-        case Mode.TRAIN_NORMAL:
-            return "무궁화호"
-        case Mode.EXPRESS_BUS:
-            return f"{a.name}→{b.name} 고속"
-        case Mode.INTERCITY_BUS:
-            return f"{a.name}→{b.name} 시외"
         case _:
-            return f"{a.name}→{b.name} 여객선"
-
-
-def _trip_ref(svc: Service, route: int, dep: datetime) -> str | None:
-    if svc.mode not in (Mode.TRAIN_HIGH_SPEED, Mode.TRAIN_NORMAL):
-        return None
-    slot = (dep.hour * 60 + dep.minute) // svc.headway_min
-    prefix = "KTX" if svc.mode is Mode.TRAIN_HIGH_SPEED else "무궁화"
-    return f"{prefix} {101 + route % 400 + slot * 2}"
+            area = same_metro_area((a.lat, a.lng), (b.lat, b.lng)) or "도시철도"
+            return f"{area.removesuffix('권')} {1 + route % SUBWAY_LINES.get(area, 1)}호선"
 
 
 def _fare(svc: Service, ride_km: float) -> int:
@@ -156,8 +140,9 @@ def _departures(
 class MockProvider:
     name = "mock"
 
-    def __init__(self, departures_per_service: int = 3) -> None:
+    def __init__(self, departures_per_service: int = 3, covered: Covered | None = None) -> None:
         self.departures = departures_per_service
+        self.covered = covered
 
     async def search(self, query: RouteQuery) -> list[Itinerary]:
         o, d, c = query.origin, query.destination, query.constraints
@@ -169,11 +154,14 @@ class MockProvider:
         if walk_m <= c.max_walk_m:
             results.append(Itinerary(provider=self.name, legs=[_walk(o, d, after, walk_m)]))
 
-        crosses_sea = ("island" in o.tags) != ("island" in d.tags)
+        if ("island" in o.tags) != ("island" in d.tags):
+            return results  # 바다를 건너는 건 여객선(노선망 제공자)의 몫
         for svc in SERVICES:
             if svc.mode not in c.allowed_modes or not svc.min_km <= km <= svc.max_km:
                 continue
-            if crosses_sea != (svc.mode is Mode.FERRY):
+            if svc.mode is Mode.SUBWAY and not same_metro_area((o.lat, o.lng), (d.lat, d.lng)):
+                continue
+            if self.covered and self.covered(o, d, svc.mode):
                 continue
             if svc.hop_km and km * svc.detour > svc.hop_km * 1.2:
                 results.extend(self._relay(svc, o, d, after, c))
@@ -195,7 +183,6 @@ class MockProvider:
             ride_leg = Leg(
                 mode=svc.mode,
                 line=_line(svc, o, d, route),
-                trip_ref=_trip_ref(svc, route, dep),
                 origin=board,
                 destination=alight,
                 depart_at=dep,
@@ -204,6 +191,7 @@ class MockProvider:
                 fare_krw=_fare(svc, ride_km),
                 stop_count=_stop_count(svc.mode, ride_km),
                 path=[(board.lat, board.lng), (alight.lat, alight.lng)],
+                timing=Timing.SYNTHETIC,
             )
             legs = [
                 _walk(o, board, dep - walk - buffer, svc.access_walk_m),
@@ -280,6 +268,7 @@ class MockProvider:
                     fare_krw=svc.base_fare,
                     stop_count=_stop_count(svc.mode, ride_km),
                     path=[(a.lat, a.lng), (b.lat, b.lng)],
+                    timing=Timing.SYNTHETIC,
                 )
             )
             ready = rides[-1].arrive_at + gap

@@ -28,6 +28,21 @@ class Mode(StrEnum):
 TRANSIT_MODES: frozenset[Mode] = frozenset(Mode) - {Mode.WALK, Mode.TAXI, Mode.FLIGHT}
 
 
+class Timing(StrEnum):
+    """Where a leg's clock times come from — the UI shows it so nobody trusts a guess."""
+
+    SCHEDULED = "scheduled"  # 운영 시간표 (TAGO 열차·고속·시외 등)
+    ESTIMATED = "estimated"  # 소요 시간은 실제 경로 기준, 출발 시각은 추정 (ODsay·TMAP 등)
+    SYNTHETIC = "synthetic"  # 모의 데이터 (API 키 없음)
+
+
+_TIMING_RANK = {Timing.SCHEDULED: 0, Timing.ESTIMATED: 1, Timing.SYNTHETIC: 2}
+
+
+def weakest_timing(timings: list[Timing]) -> Timing:
+    return max(timings, key=_TIMING_RANK.__getitem__, default=Timing.ESTIMATED)
+
+
 def new_id() -> str:
     return uuid4().hex[:12]
 
@@ -54,6 +69,7 @@ class Leg(BaseModel):
     fare_krw: int | None = None
     stop_count: int | None = None
     path: list[tuple[float, float]] = Field(default_factory=list, description="(lat, lng) 목록")
+    timing: Timing = Timing.ESTIMATED
 
     @computed_field
     @property
@@ -65,6 +81,10 @@ class Itinerary(BaseModel):
     id: str = Field(default_factory=new_id)
     provider: str
     legs: list[Leg] = Field(min_length=1)
+    quoted_fare_krw: int | None = Field(
+        None, description="제공자가 계산한 총요금 (환승 할인 반영). 없으면 구간 요금의 합"
+    )
+    notes: list[str] = Field(default_factory=list)
 
     @property
     def transit_legs(self) -> list[Leg]:
@@ -102,6 +122,8 @@ class Itinerary(BaseModel):
     @computed_field
     @property
     def fare_krw(self) -> int | None:
+        if self.quoted_fare_krw is not None:
+            return self.quoted_fare_krw
         fares = [leg.fare_krw for leg in self.transit_legs]
         if any(fare is None for fare in fares):
             return None
@@ -116,6 +138,12 @@ class Itinerary(BaseModel):
     @property
     def overnights(self) -> int:
         return (as_kst(self.arrive_at).date() - as_kst(self.depart_at).date()).days
+
+    @computed_field
+    @property
+    def timing(self) -> Timing:
+        """The least reliable timing among the rides (walking alone counts as estimated)."""
+        return weakest_timing([leg.timing for leg in self.transit_legs])
 
 
 class Constraints(BaseModel):

@@ -1,20 +1,12 @@
 from datetime import datetime
 
-import pytest
-
 from ktq.domain.constraints import PRESETS_BY_ID
 from ktq.domain.models import Disruption, Plan, ReplanRequest, SegmentStatus, TripRequest
 from ktq.planner.engine import Planner, run_keys
 from ktq.planner.themes import PLACES
-from ktq.providers.mock import MockProvider
 from ktq.timeutil import KST, as_kst
 
 DEPART = datetime(2026, 10, 3, 8, 0, tzinfo=KST)
-
-
-@pytest.fixture
-def planner() -> Planner:
-    return Planner([MockProvider()])
 
 
 async def single_line_trip(planner: Planner) -> Plan:

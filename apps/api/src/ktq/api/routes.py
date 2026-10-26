@@ -12,7 +12,8 @@ from pydantic import BaseModel
 from ktq.domain.constraints import PRESETS, ConstraintPreset
 from ktq.domain.models import Place, Plan, ReplanRequest, TripRequest
 from ktq.planner.engine import Planner, PlanningError
-from ktq.planner.themes import THEMES, Theme, search_places
+from ktq.planner.themes import THEMES, Theme
+from ktq.providers.registry import Services, SourceInfo
 
 router = APIRouter(prefix="/api")
 
@@ -21,7 +22,18 @@ def _planner(request: Request) -> Planner:
     return request.app.state.planner
 
 
+def _services(request: Request) -> Services:
+    return request.app.state.services
+
+
 PlannerDep = Annotated[Planner, Depends(_planner)]
+ServicesDep = Annotated[Services, Depends(_services)]
+
+
+class Health(BaseModel):
+    status: str
+    providers: list[str]
+    sources: list[SourceInfo]
 
 
 class ReplanBody(BaseModel):
@@ -36,8 +48,10 @@ class SelectBackupBody(BaseModel):
 
 
 @router.get("/health")
-async def health(planner: PlannerDep) -> dict[str, object]:
-    return {"status": "ok", "providers": [p.name for p in planner.providers]}
+async def health(planner: PlannerDep, services: ServicesDep) -> Health:
+    return Health(
+        status="ok", providers=[p.name for p in planner.providers], sources=services.sources
+    )
 
 
 @router.get("/presets")
@@ -52,9 +66,11 @@ async def themes() -> list[Theme]:
 
 @router.get("/places")
 async def places(
-    q: Annotated[str, Query(min_length=1)], limit: Annotated[int, Query(ge=1, le=50)] = 10
+    services: ServicesDep,
+    q: Annotated[str, Query(min_length=1)],
+    limit: Annotated[int, Query(ge=1, le=50)] = 10,
 ) -> list[Place]:
-    return search_places(q, limit)
+    return await services.places.search(q, limit)
 
 
 @router.post("/plans")

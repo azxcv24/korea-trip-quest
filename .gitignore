@@ -15,6 +15,9 @@ node_modules/
 .next/
 out/
 
+# local caches
+.cache/
+
 # misc
 .DS_Store
 *.log

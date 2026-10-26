@@ -19,6 +19,7 @@ from ktq.domain.models import (
     ReplanRequest,
     Segment,
     SegmentStatus,
+    Timing,
     TripRequest,
 )
 from ktq.planner.ordering import order_waypoints
@@ -40,10 +41,15 @@ def run_keys(leg: Leg) -> set[str]:
     return keys
 
 
+# 같은 조건이면 실제 시간표를 고른다 (모의 시각은 실제와 다를 수 있다)
+TIMING_PENALTY_MIN = {Timing.SCHEDULED: 0.0, Timing.ESTIMATED: 5.0, Timing.SYNTHETIC: 15.0}
+
+
 def score(it: Itinerary, earliest: datetime) -> float:
     """Lower is better: minutes until arrival plus penalties approximating traveller effort."""
     minutes = (it.arrive_at - earliest).total_seconds() / 60
-    return minutes + 12 * it.transfers + it.walk_m / 80 + (it.fare_krw or 0) / 1500
+    effort = 12 * it.transfers + it.walk_m / 80 + (it.fare_krw or 0) / 1500
+    return minutes + effort + TIMING_PENALTY_MIN[it.timing]
 
 
 def pick_backups(primary: Itinerary, ranked: list[Itinerary], n: int) -> list[Itinerary]:
