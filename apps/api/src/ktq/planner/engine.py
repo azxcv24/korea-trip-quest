@@ -52,16 +52,30 @@ def score(it: Itinerary, earliest: datetime) -> float:
     return minutes + effort + TIMING_PENALTY_MIN[it.timing]
 
 
+def trip_keys(it: Itinerary) -> set[str]:
+    """The physical runs an itinerary rides: train numbers, or "노선@출발시각" for buses."""
+    return {
+        leg.trip_ref or f"{leg.line}@{as_kst(leg.depart_at):%H:%M}"
+        for leg in it.transit_legs
+        if leg.trip_ref or leg.line
+    }
+
+
 def pick_backups(primary: Itinerary, ranked: list[Itinerary], n: int) -> list[Itinerary]:
     """Choose backups that cover different failure modes rather than just the next-best scores.
 
-    First a different line/mode combination (the primary's line is cancelled or full), then the
-    same combination's next departure (the primary was missed), then whatever scores best.
+    First a different line/mode combination that shares no run with the primary (the primary's
+    train is cancelled or full), then the same combination's next departure (the primary was
+    missed), then whatever scores best.
     """
     if n <= 0:
         return []
     sig = primary.signature()
-    different = next((it for it in ranked if it.signature() != sig), None)
+    runs = trip_keys(primary)
+    others = [it for it in ranked if it.signature() != sig]
+    different = next((it for it in others if not trip_keys(it) & runs), None) or next(
+        iter(others), None
+    )
     later = next(
         (it for it in ranked if it.signature() == sig and it.depart_at > primary.depart_at), None
     )

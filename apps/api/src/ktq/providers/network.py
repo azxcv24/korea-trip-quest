@@ -160,7 +160,7 @@ class NetworkProvider:
                     arrive_at=run.arrive_at,
                     distance_m=round(self.net.ride_km(step) * 1000),
                     fare_krw=run.fare_krw,
-                    stop_count=step.j - step.i,
+                    stop_count=step.j - step.i if len(svc.stops) > 2 else None,
                     path=self.net.ride_path(step),
                     timing=run.timing,
                 )

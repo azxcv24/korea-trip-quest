@@ -134,3 +134,36 @@ def test_order_waypoints_is_a_shorter_permutation() -> None:
         return sum(distance_km(a, b) for a, b in pairwise(route))
 
     assert length(ordered) <= length(wps)
+
+
+def test_backup_for_cancellation_avoids_the_primarys_train() -> None:
+    from ktq.domain.models import Itinerary, Leg, Place
+    from ktq.planner.engine import pick_backups
+
+    a, b, x = (Place(name=n, lat=37.0 + i, lng=127.0) for i, n in enumerate("ABX"))
+
+    def ride(line: str, trip: str, start: int, end: int, o: Place = a, d: Place = b) -> Leg:
+        return Leg(
+            mode=Mode.TRAIN_NORMAL,
+            line=line,
+            trip_ref=trip,
+            origin=o,
+            destination=d,
+            depart_at=DEPART + timedelta(minutes=start),
+            arrive_at=DEPART + timedelta(minutes=end),
+        )
+
+    primary = Itinerary(provider="t", legs=[ride("무궁화호", "무궁화 1633", 0, 300)])
+    # 다른 노선 조합이지만 뒷구간이 주 경로와 같은 열차(1633)라 결행되면 같이 못 탄다
+    shares = Itinerary(
+        provider="t",
+        legs=[
+            ride("ITX", "ITX 1001", 0, 100, a, x),
+            ride("무궁화호", "무궁화 1633", 120, 300, x, b),
+        ],
+    )
+    independent = Itinerary(provider="t", legs=[ride("ITX-마음", "ITX 1801", 30, 360)])
+    later = Itinerary(provider="t", legs=[ride("무궁화호", "무궁화 1635", 180, 480)])
+
+    chosen = pick_backups(primary, [shares, independent, later], 2)
+    assert [it.id for it in chosen] == [independent.id, later.id]

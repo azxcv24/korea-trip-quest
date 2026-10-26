@@ -10,7 +10,7 @@ from __future__ import annotations
 import heapq
 import itertools
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 
 from ktq.domain.models import Constraints, Mode, Place
@@ -28,6 +28,8 @@ LOCAL_TRANSIT_MAX_KM = 25.0  # 역·터미널까지 시내 교통으로 이어 �
 TRANSFER_PENALTY_MIN = 15.0
 MAX_WAIT_PENALTY_MIN = 45.0
 DETOUR_FACTOR = 1.6
+CITY_PREFERENCE_MIN_PER_KM = 2.0  # 도시 단위 경유지: 도심에서 먼 역·터미널에 붙는 가상 비용
+CITY_PREFERENCE_CAP_MIN = 30.0
 DETOUR_SLACK_MIN = 60.0
 
 
@@ -37,6 +39,7 @@ class Link:
 
     `mode` None means no movement is needed: the place *is* that node's city or stands at it.
     Otherwise it is a walk, or an estimated city bus / subway hop whose exact route is unknown.
+    With `mode` None, `minutes` is only a ranking preference (도심에서 먼 역), never clock time.
     """
 
     node: Node
@@ -151,11 +154,12 @@ class Network:
         city_level = (
             CITY_TAG in place.tags and city is not None and self.km(place, city) <= CITY_MATCH_KM
         )
-        if city_level:
+        if city_level and city is not None:
             # "경주에 간다" = 경주의 역·터미널 어디든 도착. 다른 도시 역에서 시내 교통으로 넘어오는
-            # 경로는 만들지 않는다 (걸어서 닿는 곳만 추가).
+            # 경로는 만들지 않는다 (걸어서 닿는 곳만 추가). 도심에서 먼 역일수록 조금 덜 선호한다.
             for n in self.by_city.get(place.name, []):
-                found[n.id] = Link(n, None, 0, 0.0)
+                pref = min(CITY_PREFERENCE_CAP_MIN, self.km(n, city) * CITY_PREFERENCE_MIN_PER_KM)
+                found[n.id] = Link(n, None, 0, pref)
 
         nearby = sorted(
             ((self.km(place, n), n) for n in self.nodes.values() if n.id not in found),
@@ -230,6 +234,13 @@ class Network:
         max_rides: int = 3,
         k: int = 6,
     ) -> list[Candidate]:
+        """Up to `k` distinct ride chains from any start link to any end link, best first.
+
+        Dijkstra over (node, rides used) labels with estimated minutes: ride time, half the
+        headway as expected wait, a flat penalty per transfer. A label that reaches an end node is
+        re-queued with the egress cost and becomes a candidate when it is popped, so candidates come
+        out in true estimated order.
+        """
         modes = c.allowed_modes & self.modes
         if not modes:
             return []
@@ -237,81 +248,76 @@ class Network:
         for link in ends:
             if link.node.id not in end_at or link.minutes < end_at[link.node.id].minutes:
                 end_at[link.node.id] = link
-
-        # 출발 도시의 다른 역·터미널로 가는 탑승은 의미가 없다 (용산에서 타면 청량리에서도 탈 수 있다)
+        # 출발 도시 안의 다른 역·터미널에서 내리는 탑승은 의미가 없다
         home = frozenset(s.node.id for s in starts if s.mode is None)
+
         tie = itertools.count()
-        # (cost, tie, node, rides, steps, start, last_line, visited, after_transfer)
-        heap: list[tuple[float, int, str, int, tuple[Step, ...], Link, str, frozenset[str], bool]]
-        heap = []
+        heap: list[tuple[float, int, _Label]] = []
+
+        def push(cost: float, label: _Label) -> None:
+            heapq.heappush(heap, (cost, next(tie), label))
+
         for s in starts:
-            item = (s.minutes, next(tie), s.node.id, 0, (), s, "", home | {s.node.id}, False)
-            heapq.heappush(heap, item)
+            push(s.minutes, _Label(s.node.id, 0, (), s, "", frozenset({s.node.id}), False))
 
         settled: dict[tuple[str, int], int] = defaultdict(int)
         seen: set[tuple[tuple[str, str, str], ...]] = set()
         found: list[Candidate] = []
         pops = 0
         while heap and len(found) < k and pops < 40_000:
-            cost, _, node, rides, steps, start, last_line, visited, after_transfer = heapq.heappop(
-                heap
-            )
+            cost, _, lab = heapq.heappop(heap)
             pops += 1
-            if rides and not after_transfer and node in end_at:
-                ride_steps = [s for s in steps if isinstance(s, Ride)]
-                sig = tuple((r.service.line_id, r.board, r.alight) for r in ride_steps)
+            if lab.end is not None:
+                sig = _signature(lab.steps, home, end_at)
                 if sig not in seen:
                     seen.add(sig)
-                    end = end_at[node]
-                    found.append(Candidate(start, steps, end, cost + end.minutes))
+                    found.append(Candidate(lab.start, lab.steps, lab.end, cost))
                 continue
-            key = (node, rides)
+            if lab.rides and not lab.after_transfer and lab.node in end_at:
+                end = end_at[lab.node]
+                push(cost + end.minutes, replace(lab, end=end))
+                continue  # 목적지 도시에 닿으면 더 나아가지 않는다 (더 먼 역은 같은 열차의 다른 하차로)
+            key = (lab.node, lab.rides)
             if settled[key] >= 2:
                 continue
             settled[key] += 1
 
-            if rides < max_rides:
-                for ride in self.rides_from.get(node, []):
+            if lab.rides < max_rides:
+                for ride in self.rides_from.get(lab.node, []):
                     s = ride.service
-                    if s.mode not in modes or s.line_id == last_line:
+                    if s.mode not in modes or s.line_id == lab.last_line or ride.alight in home:
                         continue
-                    if any(stop in visited for stop in s.stops[ride.i + 1 : ride.j + 1]):
+                    if any(stop in lab.visited for stop in s.stops[ride.i + 1 : ride.j + 1]):
                         continue  # 지나온 역을 다시 지나가는 되돌이 경로
-                    if any(stop in end_at for stop in s.stops[ride.i + 1 : ride.j]):
-                        continue  # 목적지를 지나쳤다가 돌아오는 경로
                     wait = min(s.headway_min / 2 if not s.departures else 120, MAX_WAIT_PENALTY_MIN)
                     step_cost = self.ride_minutes(ride) + wait
-                    if rides:
+                    if lab.rides:
                         step_cost += TRANSFER_PENALTY_MIN
-                    heapq.heappush(
-                        heap,
-                        (
-                            cost + step_cost,
-                            next(tie),
+                    push(
+                        cost + step_cost,
+                        _Label(
                             ride.alight,
-                            rides + 1,
-                            (*steps, ride),
-                            start,
+                            lab.rides + 1,
+                            (*lab.steps, ride),
+                            lab.start,
                             s.line_id,
-                            visited | set(s.stops[ride.i : ride.j + 1]),
+                            lab.visited | set(s.stops[ride.i : ride.j + 1]),
                             False,
                         ),
                     )
-            if rides and not after_transfer:
-                for t in self.transfers(node, c):
-                    if t.destination.id in visited:
+            if lab.rides and not lab.after_transfer:
+                for t in self.transfers(lab.node, c):
+                    if t.destination.id in lab.visited:
                         continue
-                    heapq.heappush(
-                        heap,
-                        (
-                            cost + t.minutes,
-                            next(tie),
+                    push(
+                        cost + t.minutes,
+                        _Label(
                             t.destination.id,
-                            rides,
-                            (*steps, t),
-                            start,
+                            lab.rides,
+                            (*lab.steps, t),
+                            lab.start,
                             "",
-                            visited | {t.destination.id},
+                            lab.visited | {t.destination.id},
                             True,
                         ),
                     )
@@ -321,6 +327,32 @@ class Network:
             limit = found[0].est_minutes * DETOUR_FACTOR + DETOUR_SLACK_MIN
             found = [cand for cand in found if cand.est_minutes <= limit]
         return found
+
+
+@dataclass(frozen=True)
+class _Label:
+    node: str
+    rides: int
+    steps: tuple[Step, ...]
+    start: Link
+    last_line: str
+    visited: frozenset[str]
+    after_transfer: bool
+    end: Link | None = None  # 정해지면 완성된 경로
+
+
+def _signature(
+    steps: tuple[Step, ...], home: frozenset[str], end_at: dict[str, Link]
+) -> tuple[tuple[str, str, str], ...]:
+    """Chain identity where boarding anywhere in the home city (or alighting anywhere in the
+    destination city) counts as the same — the same train boarded at 용산 or 청량리 is one option."""
+    rides = [s for s in steps if isinstance(s, Ride)]
+    out = []
+    for idx, r in enumerate(rides):
+        board = "HOME" if idx == 0 and r.board in home else r.board
+        alight = "END" if idx == len(rides) - 1 and r.alight in end_at else r.alight
+        out.append((r.service.line_id, board, alight))
+    return tuple(out)
 
 
 def build_network() -> Network:

@@ -76,14 +76,20 @@ async def test_jeju_city_bus_uses_trunk_lines(provider: NetworkProvider) -> None
 async def test_rides_never_double_back_or_overshoot(net: Network) -> None:
     c = PRESETS_BY_ID["slow_train"].constraints
     starts, ends = net.links(PLACES["안동"], c), net.links(PLACES["경주"], c)
-    end_ids = {link.node.id for link in ends}
     for cand in net.candidates(starts, ends, c):
         seen: set[str] = {cand.start.node.id}
         for ride in cand.rides:
             passed = ride.service.stops[ride.i + 1 : ride.j + 1]
             assert not seen & set(passed), cand
-            assert not end_ids & set(passed[:-1]), cand
             seen |= set(passed)
+
+
+def test_city_trips_board_near_the_centre_once_per_train(net: Network) -> None:
+    c = PRESETS_BY_ID["train_only"].constraints
+    cands = net.candidates(net.links(PLACES["서울"], c), net.links(PLACES["춘천"], c), c)
+    itx = [cand for cand in cands if cand.rides[0].service.line_id == "itx-gyeongchun"]
+    assert len(itx) == 1  # 용산·청량리·상봉에서 각각 타는 같은 열차는 하나로 친다
+    assert itx[0].rides[0].board in {"rail:용산", "rail:청량리"}
 
 
 async def test_itineraries_satisfy_constraints(provider: NetworkProvider) -> None:

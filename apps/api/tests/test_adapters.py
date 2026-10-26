@@ -190,9 +190,6 @@ async def test_tago_trains_become_scheduled_itineraries(
         side_effect=tago_handler(
             {
                 ("NAT010000", "NAT014445", "20261102"): TRAINS_SEOUL_BUSAN,
-                # 일반열차는 서울의 마지막 정차역(영등포)에서 타고 부산의 첫 정차역(구포)에서
-                # 내리는 것으로 계획된다 ("부산 도착" = 부산의 어느 역이든 도착)
-                ("NAT010415", "NAT014281", "20261102"): TRAINS_SEOUL_BUSAN[1:],
             }
         )
     )
