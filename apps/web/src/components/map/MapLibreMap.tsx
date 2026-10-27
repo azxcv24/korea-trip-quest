@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  addProtocol,
   getVersion,
   LngLatBounds,
   MapLibreMap,
@@ -10,14 +11,17 @@ import {
   type GeoJSONSource,
 } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { Protocol } from "pmtiles";
 import { useEffect, useRef, useState } from "react";
 
 import { markerHtml } from "./markers";
-import { FALLBACK_STYLE, loadStyle } from "./style";
+import { fallbackStyle, loadStyle } from "./style";
 import type { MapLine, MapViewProps } from "./types";
 
 // Copied into public/ by scripts/copy-maplibre-worker.mjs (bundlers don't emit v6's worker file).
 setWorkerUrl(`/maplibre/maplibre-gl-worker.mjs?v=${getVersion()}`);
+// The bundled Korea base map is a single PMTiles file read with HTTP range requests.
+addProtocol("pmtiles", new Protocol().tile);
 
 const KOREA: [number, number] = [127.9, 36.4];
 const FIT = { padding: 48, maxZoom: 14 };
@@ -26,6 +30,33 @@ const HANGUL_FONTS = "'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sa
 const ROUTES = "ktq-routes";
 // 벡터 타일이 이만큼 연달아 실패하고 하나도 못 받았으면 내장 기본 지도로 바꾼다
 const TILE_FAILURES_BEFORE_FALLBACK = 4;
+
+// Each style's original place-label expressions, so pin-based hiding can be re-applied or undone.
+const placeLabels = new WeakMap<MapLibreMap, Map<string, unknown>>();
+
+function rememberPlaceLabels(map: MapLibreMap) {
+  const found = new Map<string, unknown>();
+  for (const layer of map.getStyle().layers) {
+    if (layer.type !== "symbol" || (layer as { "source-layer"?: string })["source-layer"] !== "place") continue;
+    const field = layer.layout?.["text-field"];
+    // Legacy "{name}" token strings cannot be wrapped in an expression; leave those layers alone.
+    if (Array.isArray(field)) found.set(layer.id, field);
+  }
+  placeLabels.set(map, found);
+}
+
+/**
+ * Hide the base map's own label for places the trip already pins ("서울" pin → no "서울특별시"
+ * label underneath). Works on any style whose place labels come from a "place" source layer.
+ */
+function hidePinnedPlaceLabels(map: MapLibreMap, pins: string[]) {
+  const originals = placeLabels.get(map);
+  if (!originals) return;
+  const hide = ["any", ...pins.map((p) => ["==", ["index-of", p, ["coalesce", ["get", "name"], ""]], 0])];
+  for (const [id, base] of originals) {
+    map.setLayoutProperty(id, "text-field", (pins.length ? ["case", hide, "", base] : base) as never);
+  }
+}
 
 interface Collection {
   type: "FeatureCollection";
@@ -113,6 +144,7 @@ export default function MapLibreView({ lines, markers, interactive = true }: Map
   const [map, setMap] = useState<MapLibreMap | null>(null);
   const [fallback, setFallback] = useState(false);
   const dataRef = useRef<Collection>(toCollection([]));
+  const pinsRef = useRef<string[]>([]);
   const boundsRef = useRef<LngLatBounds | null>(null);
 
   useEffect(() => {
@@ -142,9 +174,14 @@ export default function MapLibreView({ lines, markers, interactive = true }: Map
       setFallback(usingFallback);
 
       // Re-add our layers whenever a style (re)loads, e.g. after switching to the fallback.
-      m.on("style.load", () => addRouteLayers(m, dataRef.current));
+      m.on("style.load", () => {
+        addRouteLayers(m, dataRef.current);
+        rememberPlaceLabels(m);
+        hidePinnedPlaceLabels(m, pinsRef.current);
+      });
       m.once("load", () => {
         addRouteLayers(m, dataRef.current);
+        if (!placeLabels.has(m)) rememberPlaceLabels(m);
         if (!cancelled) setMap(m);
       });
 
@@ -158,7 +195,7 @@ export default function MapLibreView({ lines, markers, interactive = true }: Map
           const { sourceId } = e as unknown as { sourceId?: string };
           if (loadedTile || !sourceId || sourceId === ROUTES) return;
           if (++failures === TILE_FAILURES_BEFORE_FALLBACK) {
-            m.setStyle(FALLBACK_STYLE);
+            m.setStyle(fallbackStyle(window.location.origin));
             setFallback(true);
           }
         });
@@ -192,6 +229,8 @@ export default function MapLibreView({ lines, markers, interactive = true }: Map
     if (!map) return;
     dataRef.current = toCollection(lines);
     (map.getSource(ROUTES) as GeoJSONSource | undefined)?.setData(dataRef.current);
+    pinsRef.current = markers.map((m) => m.label);
+    hidePinnedPlaceLabels(map, pinsRef.current);
 
     const placed = markers.map((marker) => {
       const holder = document.createElement("div");
@@ -237,10 +276,10 @@ export default function MapLibreView({ lines, markers, interactive = true }: Map
       <div ref={container} className="size-full" />
       {fallback && (
         <span
-          title="지도 서버에 연결하지 못해 앱에 들어 있는 기본 지도를 보여 줍니다"
-          className="pointer-events-none absolute bottom-2 left-2 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-medium text-zinc-600 shadow-sm"
+          title="지도 서버에 연결하지 못해 앱에 들어 있는 한국 지도(주요 도로·철도·지명)를 보여 줍니다"
+          className="pointer-events-none absolute bottom-10 left-2 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-medium text-zinc-600 shadow-sm"
         >
-          기본 지도 (오프라인)
+          내장 지도 (간략)
         </span>
       )}
     </div>
