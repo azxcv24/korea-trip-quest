@@ -26,6 +26,12 @@ export function fmtMonthDay(iso: string): string {
   return `${Number(m)}/${Number(d)} (${weekdayFmt.format(new Date(iso))})`;
 }
 
+/** "08:21–18:22", or "10:44–13:52(+1일)" when the arrival is on a later day (KST). */
+export function fmtTimeRange(departIso: string, arriveIso: string): string {
+  const days = Math.round((Date.parse(kstDate(arriveIso)) - Date.parse(kstDate(departIso))) / 86_400_000);
+  return `${fmtTime(departIso)}–${fmtTime(arriveIso)}${days > 0 ? `(+${days}일)` : ""}`;
+}
+
 export function fmtDuration(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;

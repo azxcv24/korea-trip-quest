@@ -8,7 +8,7 @@ import { PlaceSearch } from "@/components/PlaceSearch";
 import { TimingBadge } from "@/components/TimingBadge";
 import { Button, Chip, Sheet } from "@/components/ui";
 import { api } from "@/lib/api";
-import { fmtDuration, fmtTime, fromKstInput, toKstInput } from "@/lib/format";
+import { fmtDuration, fmtTime, fmtTimeRange, fromKstInput, toKstInput } from "@/lib/format";
 import type { ConstraintPreset, Disruption, Place, Plan, ReplanRequest, Segment } from "@/lib/types";
 
 const REASONS: { id: Disruption; label: string; hint: string }[] = [
@@ -106,7 +106,7 @@ function ReplanForm({ plan, currentIndex, online, busy, onSubmit, onSelectBackup
               <li key={b.id} className="flex items-center gap-3 rounded-xl bg-zinc-50 p-3 dark:bg-zinc-800/60">
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold tabular-nums">
-                    {fmtTime(b.depart_at)}–{fmtTime(b.arrive_at)} · {fmtDuration(b.duration_min)}
+                    {fmtTimeRange(b.depart_at, b.arrive_at)} · {fmtDuration(b.duration_min)}
                   </p>
                   <div className="mt-1 flex flex-wrap gap-1">
                     {b.legs

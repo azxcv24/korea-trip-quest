@@ -6,7 +6,7 @@ import { useState } from "react";
 import { ModeBadge } from "@/components/ModeBadge";
 import { TimingBadge } from "@/components/TimingBadge";
 import { Button, cx } from "@/components/ui";
-import { fmtDuration, fmtMonthDay, fmtTime, fmtWon } from "@/lib/format";
+import { fmtDuration, fmtMonthDay, fmtTimeRange, fmtWon } from "@/lib/format";
 import { routeSignature } from "@/lib/plan";
 import type { Itinerary, Segment } from "@/lib/types";
 
@@ -65,7 +65,7 @@ export function SegmentCard({ segment: s, current, expanded, busy, onToggle, onS
           {it ? (
             <>
               <span className="mt-0.5 block text-sm text-zinc-600 tabular-nums dark:text-zinc-400">
-                {fmtMonthDay(it.depart_at)} {fmtTime(it.depart_at)}–{fmtTime(it.arrive_at)} · {fmtDuration(it.duration_min)}
+                {fmtMonthDay(it.depart_at)} {fmtTimeRange(it.depart_at, it.arrive_at)} · {fmtDuration(it.duration_min)}
               </span>
               <span className="mt-2 flex flex-wrap items-center gap-1">
                 {it.modes.map((m) => (
@@ -147,7 +147,7 @@ function BackupRow({
             {sameRoute ? "놓쳤을 때 · 같은 노선 다음 편" : "결행·만석일 때 · 다른 노선"}
           </span>
           <span className="block text-sm tabular-nums">
-            {fmtTime(backup.depart_at)}–{fmtTime(backup.arrive_at)} · {fmtDuration(backup.duration_min)} ·{" "}
+            {fmtTimeRange(backup.depart_at, backup.arrive_at)} · {fmtDuration(backup.duration_min)} ·{" "}
             {fmtWon(backup.fare_krw)}
           </span>
           <span className="mt-1 flex flex-wrap gap-1">

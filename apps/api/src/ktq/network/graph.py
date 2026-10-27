@@ -17,6 +17,7 @@ from ktq.domain.models import Constraints, Mode, Place
 from ktq.gazetteer import CITY_TAG
 from ktq.geo import haversine_km
 from ktq.network.model import Node, NodeKind, Ride, Service
+from ktq.network.paths import Kind, RealPaths, load_real_paths
 from ktq.network.regions import same_metro_area
 
 WALK_M_PER_MIN = 75
@@ -57,9 +58,16 @@ class Transfer:
     mode: Mode
     distance_m: int
     minutes: float
+    path: tuple[tuple[float, float], ...] = ()  # 실제 보행 경로 (있으면)
 
 
 Step = Ride | Transfer
+RAIL_MODES = frozenset({Mode.TRAIN_HIGH_SPEED, Mode.TRAIN_NORMAL})
+ROAD_MODES = frozenset({Mode.EXPRESS_BUS, Mode.INTERCITY_BUS, Mode.CITY_BUS})
+
+
+def path_kind(mode: Mode) -> Kind | None:
+    return "rail" if mode in RAIL_MODES else "road" if mode in ROAD_MODES else None
 
 
 @dataclass(frozen=True)
@@ -90,8 +98,15 @@ def local_hop(
 
 
 class Network:
-    def __init__(self, nodes: list[Node], services: list[Service], cities: dict[str, Place]):
+    def __init__(
+        self,
+        nodes: list[Node],
+        services: list[Service],
+        cities: dict[str, Place],
+        paths: RealPaths | None = None,
+    ):
         self.nodes: dict[str, Node] = {n.id: n for n in nodes}
+        self.paths = paths or RealPaths()
         self.services = services
         self.cities = cities
         self.modes: frozenset[Mode] = frozenset(s.mode for s in services)
@@ -102,17 +117,29 @@ class Network:
 
         self._dep_offset: dict[str, list[float]] = {}
         self._track_km: dict[str, list[float]] = {}
+        # 정류장 사이 한 칸마다: 지도에 그릴 선, 실제 선로·도로 모양인지
+        self._hops: dict[str, list[tuple[tuple[tuple[float, float], ...], bool]]] = {}
         self.rides_from: dict[str, list[Ride]] = defaultdict(list)
         for s in services:
             missing = [stop for stop in s.stops if stop not in self.nodes]
             if missing:
                 raise ValueError(f"{s.id}: unknown stops {missing}")
-            dep, km = [0.0], [0.0]
+            kind = path_kind(s.mode)
+            dep, km, hops = [0.0], [0.0], []
             for a, b in itertools.pairwise(s.stops):
-                d = self.km(self.nodes[a], self.nodes[b]) * s.detour
+                real = self.paths.get(kind, a, b) if kind else None
+                if real is not None:
+                    d, hop = real.km, (real.path, True)
+                else:
+                    na, nb = self.nodes[a], self.nodes[b]
+                    d, hop = (
+                        self.km(na, nb) * s.detour,
+                        (((na.lat, na.lng), (nb.lat, nb.lng)), False),
+                    )
                 km.append(km[-1] + d)
                 dep.append(dep[-1] + d / s.speed_kmh * 60 + s.dwell_min)
-            self._dep_offset[s.id], self._track_km[s.id] = dep, km
+                hops.append(hop)
+            self._dep_offset[s.id], self._track_km[s.id], self._hops[s.id] = dep, km, hops
             for i in range(len(s.stops) - 1):
                 for j in range(i + 1, len(s.stops)):
                     self.rides_from[s.stops[i]].append(Ride(s, i, j))
@@ -137,8 +164,15 @@ class Network:
         return km[ride.j] - km[ride.i]
 
     def ride_path(self, ride: Ride) -> list[tuple[float, float]]:
-        stops = ride.service.stops[ride.i : ride.j + 1]
-        return [(self.nodes[s].lat, self.nodes[s].lng) for s in stops]
+        """Track/road geometry from boarding to alighting (straight hops where no data)."""
+        out: list[tuple[float, float]] = []
+        for points, _ in self._hops[ride.service.id][ride.i : ride.j]:
+            out.extend(points[1:] if out else points)
+        return out
+
+    def ride_shaped(self, ride: Ride) -> bool:
+        """True when every hop of the ride follows real track or road geometry."""
+        return all(real for _, real in self._hops[ride.service.id][ride.i : ride.j])
 
     def ride_fare(self, ride: Ride) -> int:
         s = ride.service
@@ -203,7 +237,14 @@ class Network:
         a = self.nodes[node_id]
         out = []
         for b, km in self._neighbours.get(node_id, []):
-            hop = local_hop((a.lat, a.lng), (b.lat, b.lng), km, c)
+            walk = self.paths.get("walk", a.id, b.id)
+            if walk is not None and walk.km * 1000 <= c.max_walk_m:
+                meters = round(walk.km * 1000)
+                out.append(Transfer(a, b, Mode.WALK, meters, meters / WALK_M_PER_MIN, walk.path))
+                continue
+            # 실제 보행 거리가 허용치를 넘으면 걷기는 빼고 시내 교통만 본다
+            limits = c if walk is None else c.model_copy(update={"max_walk_m": 0})
+            hop = local_hop((a.lat, a.lng), (b.lat, b.lng), km, limits)
             if hop is None:
                 continue
             mode, minutes = hop
@@ -361,7 +402,7 @@ def build_network() -> Network:
 
     cities = {name: (p.lat, p.lng, "island" in p.tags) for name, p in PLACES.items()}
     nodes, services = build_nodes_and_services(cities)
-    return Network(nodes, services, PLACES)
+    return Network(nodes, services, PLACES, load_real_paths())
 
 
 __all__ = ["Candidate", "Link", "Network", "NodeKind", "Transfer", "build_network", "local_hop"]

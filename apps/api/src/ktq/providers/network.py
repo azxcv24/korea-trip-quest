@@ -34,7 +34,13 @@ def _in_window(run: Run, c: Constraints) -> bool:
 
 
 def _hop_leg(
-    mode: Mode, origin: Place, destination: Place, depart: datetime, minutes: float, meters: int
+    mode: Mode,
+    origin: Place,
+    destination: Place,
+    depart: datetime,
+    minutes: float,
+    meters: int,
+    path: tuple[tuple[float, float], ...] = (),
 ) -> Leg:
     return Leg(
         mode=mode,
@@ -45,8 +51,9 @@ def _hop_leg(
         arrive_at=depart + _minutes(minutes),
         distance_m=meters,
         fare_krw=None if mode is Mode.WALK else HOP_FARE,
-        path=[(origin.lat, origin.lng), (destination.lat, destination.lng)],
+        path=list(path) or [(origin.lat, origin.lng), (destination.lat, destination.lng)],
         timing=Timing.ESTIMATED,
+        shaped=bool(path),
     )
 
 
@@ -116,6 +123,7 @@ class NetworkProvider:
                     ready,
                     step.minutes,
                     step.distance_m,
+                    step.path,
                 )
                 legs.append(leg)
                 if step.mode is not Mode.WALK:
@@ -164,6 +172,7 @@ class NetworkProvider:
                     # 철도는 정차역 목록이 실제 정차 패턴이지만 버스는 주요 정류장만 알고 있다
                     stop_count=step.j - step.i if svc.mode in RAIL_MODES else None,
                     path=self.net.ride_path(step),
+                    shaped=self.net.ride_shaped(step),
                     timing=run.timing,
                 )
             )
