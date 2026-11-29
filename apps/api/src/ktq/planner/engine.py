@@ -116,8 +116,9 @@ class Planner:
         req = plan.request.model_copy(
             update={"constraints": r.constraints or plan.request.constraints}
         )
+        excluded = list(dict.fromkeys([*plan.excluded, *r.exclude_lines]))
         rebuilt = await self._plan_route(
-            [r.current, *remaining], as_kst(r.now), req, len(done), frozenset(r.exclude_lines)
+            [r.current, *remaining], as_kst(r.now), req, len(done), frozenset(excluded)
         )
         record = ReplanRecord(
             version=plan.version + 1,
@@ -132,6 +133,7 @@ class Planner:
                 "request": req,
                 "segments": done + rebuilt,
                 "history": [*plan.history, record],
+                "excluded": excluded,
             }
         )
 
@@ -146,12 +148,21 @@ class Planner:
         backups = [b for b in seg.backups if b.id != itinerary_id]
         if seg.primary is not None:
             backups.insert(0, seg.primary)
+        overnight = as_kst(chosen.depart_at).date() > as_kst(seg.earliest_depart_at).date()
         promoted = seg.model_copy(
-            update={"primary": chosen, "backups": backups, "status": SegmentStatus.PLANNED}
+            update={
+                "primary": chosen,
+                "backups": backups,
+                "status": SegmentStatus.PLANNED,
+                "overnight_before": overnight,
+                "notes": _segment_notes(seg.origin, chosen, overnight),
+            }
         )
         ready = chosen.arrive_at + timedelta(minutes=plan.request.stay_minutes)
         later_stops = [seg.destination, *(s.destination for s in plan.segments[index + 1 :])]
-        tail = await self._plan_route(later_stops, ready, plan.request, index + 1, frozenset())
+        tail = await self._plan_route(
+            later_stops, ready, plan.request, index + 1, frozenset(plan.excluded)
+        )
         return plan.model_copy(
             update={
                 "version": plan.version + 1,
@@ -258,8 +269,14 @@ class Planner:
         seg.primary = options[0]
         seg.backups = pick_backups(seg.primary, options[1:], req.backups_per_segment)
         seg.overnight_before = as_kst(seg.primary.depart_at).date() > as_kst(ready_at).date()
-        if seg.overnight_before:
-            seg.notes.append(f"{origin.name}에서 숙박 후 다음 날 출발")
-        if seg.primary.overnights:
-            seg.notes.append(f"이동 중 {seg.primary.overnights}박 필요 (환승지 숙박)")
+        seg.notes = _segment_notes(origin, seg.primary, seg.overnight_before)
         return seg
+
+
+def _segment_notes(origin: Place, primary: Itinerary, overnight_before: bool) -> list[str]:
+    notes = []
+    if overnight_before:
+        notes.append(f"{origin.name}에서 숙박 후 다음 날 출발")
+    if primary.overnights:
+        notes.append(f"이동 중 {primary.overnights}박 필요 (환승지 숙박)")
+    return notes

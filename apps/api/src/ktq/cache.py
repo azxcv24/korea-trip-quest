@@ -28,6 +28,7 @@ class Cache:
                 "CREATE TABLE IF NOT EXISTS cache "
                 "(key TEXT PRIMARY KEY, value TEXT NOT NULL, expires REAL NOT NULL)"
             )
+            self._db.execute("DELETE FROM cache WHERE expires < ?", (time.time(),))
             self._db.commit()
 
     def get(self, key: str) -> Any | None:
@@ -55,13 +56,17 @@ class Cache:
         if cached is not None:
             return cached
         lock = self._inflight.setdefault(key, asyncio.Lock())
-        async with lock:
-            cached = self.get(key)
-            if cached is not None:
-                return cached
-            value = await fetch()
-            self.set(key, value, ttl_s)
-            return value
+        try:
+            async with lock:
+                cached = self.get(key)
+                if cached is not None:
+                    return cached
+                value = await fetch()
+                self.set(key, value, ttl_s)
+                return value
+        finally:
+            if not lock.locked() and self._inflight.get(key) is lock:
+                del self._inflight[key]
 
     def close(self) -> None:
         with self._lock:

@@ -195,7 +195,8 @@ async def test_tago_trains_become_scheduled_itineraries(
     )
     tago = TagoClient(client, "key", Cache())
     provider = NetworkProvider(
-        net, TimetableRouter(SyntheticTimetable(net), [TagoTimetable(tago, net)])
+        net,
+        TimetableRouter(SyntheticTimetable(net), [TagoTimetable(tago, net, today=DEPART.date())]),
     )
     q = RouteQuery(
         origin=PLACES["서울"],
@@ -511,10 +512,15 @@ async def test_registry_picks_providers_from_keys() -> None:
             kakao_rest_api_key="k", tago_service_key="t", odsay_api_key="o", tmap_app_key="m"
         )
     )
-    assert [p.name for p in full.providers] == ["network", "odsay", "tmap"]
-    assert {s.id for s in full.sources if s.live} == {"tago", "odsay", "tmap", "kakao-local"}
+    # TMAP(무료 하루 10건)은 ODsay가 없을 때만 쓴다
+    assert [p.name for p in full.providers] == ["network", "odsay"]
+    assert {s.id for s in full.sources if s.live} == {"tago", "odsay", "kakao-local"}
     assert full.places.kakao is not None
     await full.aclose()
+
+    tmap_only = build_services(offline_settings(tmap_app_key="m"))
+    assert [p.name for p in tmap_only.providers] == ["network", "tmap"]
+    await tmap_only.aclose()
 
     forced = build_services(offline_settings(odsay_api_key="o", use_mock=True))
     assert [p.name for p in forced.providers] == ["network", "odsay", "mock"]

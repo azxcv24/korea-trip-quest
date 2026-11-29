@@ -8,7 +8,7 @@
 
 `korea.pmtiles` is a database derived from OpenStreetMap and is available under the ODbL.
 
-Rebuild (then bump `CACHE` in `public/sw.js` so installed apps fetch the new file):
+Rebuild, then bump `KOREA_TILES_VERSION` in both `src/components/map/style.ts` and `public/sw.js` so installed apps fetch the new file:
 
 ```bash
 uv run --no-project --with pyarrow --with fsspec --with aiohttp --with shapely --with requests \

@@ -36,6 +36,8 @@ MIN_WALK_M = 60  # 이보다 짧은 도보는 직선으로 충분
 SIMPLIFY_DEG = 0.00008  # 약 8m
 MAX_POINTS = 1500
 FAILURES_BEFORE_PAUSE = 3
+# 한국 밖 좌표는 외부 경로 서버에 묻지 않는다 (공개 API가 남의 서버를 대신 호출하는 통로가 되지 않도록)
+KOREA_BOUNDS = (32.5, 124.0, 39.5, 132.0)  # 남, 서, 북, 동
 PAUSE_S = 600
 
 
@@ -103,6 +105,9 @@ class OsrmRouter:
         base = self.urls.get(profile)
         if not base or len(points) < 2 or not self.available:
             return None
+        south, west, north, east = KOREA_BOUNDS
+        if not all(south <= lat <= north and west <= lng <= east for lat, lng in points):
+            return None
         coords = ";".join(f"{lng:.5f},{lat:.5f}" for lat, lng in points)
         key = f"osrm:{profile}:{coords}"
         cached = self.cache.get(key)
@@ -116,6 +121,7 @@ class OsrmRouter:
                     "GET",
                     f"{base.rstrip('/')}/route/v1/{'foot' if profile == 'foot' else 'driving'}/{coords}",
                     params={"overview": "full", "geometries": "geojson", "steps": "false"},
+                    json_errors=True,
                 )
             except UpstreamError as e:
                 self._failures += 1

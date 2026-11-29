@@ -28,8 +28,9 @@ const FIT = { padding: 48, maxZoom: 14 };
 // 한글 라벨은 서버 글꼴 대신 기기 글꼴로 그린다 (CJK 글리프를 받지 않아 가볍고 오프라인에서도 보인다)
 const HANGUL_FONTS = "'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif";
 const ROUTES = "ktq-routes";
-// 벡터 타일이 이만큼 연달아 실패하고 하나도 못 받았으면 내장 기본 지도로 바꾼다
+// 벡터 타일이 이만큼 연달아 실패하거나, 이 시간 안에 하나도 못 받으면 내장 지도로 바꾼다
 const TILE_FAILURES_BEFORE_FALLBACK = 4;
+const FIRST_TILE_TIMEOUT_MS = 8000;
 
 // Each style's original place-label expressions, so pin-based hiding can be re-applied or undone.
 const placeLabels = new WeakMap<MapLibreMap, Map<string, unknown>>();
@@ -52,7 +53,18 @@ function rememberPlaceLabels(map: MapLibreMap) {
 function hidePinnedPlaceLabels(map: MapLibreMap, pins: string[]) {
   const originals = placeLabels.get(map);
   if (!originals) return;
-  const hide = ["any", ...pins.map((p) => ["==", ["index-of", p, ["coalesce", ["get", "name"], ""]], 0])];
+  const name = ["coalesce", ["get", "name"], ""];
+  // "서울" 핀 → "서울", "서울특별시"는 숨기지만 이름이 길게 이어지는 다른 곳은 남긴다
+  const hide = [
+    "any",
+    ...pins
+      .filter((p) => p.trim())
+      .map((p) => [
+        "all",
+        ["==", ["index-of", p, name], 0],
+        ["<=", ["-", ["length", name], p.length], 3],
+      ]),
+  ];
   for (const [id, base] of originals) {
     map.setLayoutProperty(id, "text-field", (pins.length ? ["case", hide, "", base] : base) as never);
   }
@@ -145,6 +157,9 @@ export default function MapLibreView({ lines, markers, interactive = true }: Map
   const [fallback, setFallback] = useState(false);
   const dataRef = useRef<Collection>(toCollection([]));
   const pinsRef = useRef<string[]>([]);
+  // 사용자가 지도를 움직였으면 경로선이 바뀌어도(모양 보강, 도착 표시) 다시 맞추지 않는다
+  const touchedRef = useRef(false);
+  const frameRef = useRef("");
   const boundsRef = useRef<LngLatBounds | null>(null);
 
   useEffect(() => {
@@ -152,6 +167,7 @@ export default function MapLibreView({ lines, markers, interactive = true }: Map
     if (!el) return;
     let cancelled = false;
     let instance: MapLibreMap | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
     void loadStyle().then(({ style, fallback: usingFallback }) => {
       if (cancelled) return;
@@ -188,22 +204,29 @@ export default function MapLibreView({ lines, markers, interactive = true }: Map
       if (!usingFallback) {
         let failures = 0;
         let loadedTile = false;
+        let switched = false;
+        const toFallback = () => {
+          if (switched || loadedTile || cancelled) return;
+          switched = true;
+          m.setStyle(fallbackStyle(window.location.origin));
+          setFallback(true);
+        };
         m.on("sourcedata", (e) => {
           if (e.sourceId !== ROUTES && e.tile) loadedTile = true;
         });
         m.on("error", (e) => {
           const { sourceId } = e as unknown as { sourceId?: string };
-          if (loadedTile || !sourceId || sourceId === ROUTES) return;
-          if (++failures === TILE_FAILURES_BEFORE_FALLBACK) {
-            m.setStyle(fallbackStyle(window.location.origin));
-            setFallback(true);
-          }
+          if (!sourceId || sourceId === ROUTES) return;
+          // 오프라인이면 첫 실패에서 바로 (예: 타일 목록(TileJSON)을 못 받으면 오류는 한 번뿐이다)
+          if (++failures >= TILE_FAILURES_BEFORE_FALLBACK || !navigator.onLine) toFallback();
         });
+        timer = setTimeout(toFallback, FIRST_TILE_TIMEOUT_MS);
       }
     });
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
       instance?.remove();
       setMap(null);
     };
@@ -244,7 +267,14 @@ export default function MapLibreView({ lines, markers, interactive = true }: Map
     for (const line of lines) for (const [lat, lng] of line.path) bounds.extend([lng, lat]);
     for (const marker of markers) bounds.extend([marker.lng, marker.lat]);
     boundsRef.current = bounds.isEmpty() ? null : bounds;
-    if (boundsRef.current) map.fitBounds(boundsRef.current, FIT);
+    // 다른 여행·경유지로 바뀌면 새로 맞추고, 같은 여행에서 선만 바뀌면 손대지 않은 경우에만 조용히
+    const frame = markers.map((m) => `${m.lat.toFixed(4)},${m.lng.toFixed(4)}`).join(";");
+    const newFrame = frame !== frameRef.current;
+    frameRef.current = frame;
+    if (newFrame) touchedRef.current = false;
+    if (boundsRef.current && !touchedRef.current) {
+      map.fitBounds(boundsRef.current, { ...FIT, animate: newFrame });
+    }
     return () => placed.forEach((m) => m.remove());
   }, [map, lines, markers]);
 
@@ -253,15 +283,16 @@ export default function MapLibreView({ lines, markers, interactive = true }: Map
     if (!map || !el) return;
     // Until the traveller pans or zooms, keep the route framed whenever the layout changes size
     // (rotation, split view, or the map mounting before its flex container has settled).
-    let touched = false;
     const markTouched = () => {
-      touched = true;
+      touchedRef.current = true;
     };
     el.addEventListener("pointerdown", markTouched);
     el.addEventListener("wheel", markTouched, { passive: true });
     const observer = new ResizeObserver(() => {
       map.resize();
-      if (!touched && boundsRef.current) map.fitBounds(boundsRef.current, { ...FIT, animate: false });
+      if (!touchedRef.current && boundsRef.current) {
+        map.fitBounds(boundsRef.current, { ...FIT, animate: false });
+      }
     });
     observer.observe(el);
     return () => {

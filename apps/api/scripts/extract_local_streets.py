@@ -6,7 +6,7 @@ Only row groups whose bounding boxes touch one of the small boxes are downloaded
     uv run --no-project --with pyarrow --with fsspec --with aiohttp --with shapely --with requests \\
         python scripts/extract_local_streets.py nodes.json <outdir>
 
-nodes.json: [{"id", "lat", "lng"}, ...] (dump of ktq.network nodes). Writes <outdir>/local.geojsonl.
+nodes.json comes from scripts/dump_network_nodes.py. Writes <outdir>/local.geojsonl.
 Data © OpenStreetMap contributors, Overture Maps Foundation (ODbL).
 """
 

@@ -1,13 +1,26 @@
-// Offline app shell. Plans themselves live in IndexedDB, so a cached page shell is enough to open
-// any saved plan and switch to its backup routes without a connection. API calls are never cached.
-// Map tiles, glyphs and sprites are cached as they are viewed, so maps of places already looked at
-// keep working offline. The app's own Korea map (/map/korea.pmtiles, 6.5MB) is downloaded once in
-// the background after install and then answers the map's byte-range requests, so a real base map
-// (major roads, railways, coastline, place names) always shows, even with no connection at all.
-const CACHE = "ktq-shell-v4"; // korea.pmtiles를 다시 만들면 올릴 것
-const KOREA_TILES = "/map/korea.pmtiles";
-const MAP_CACHE = "ktq-map-v1";
-const MAX_MAP_ENTRIES = 4000;
+// Offline support. Plans live in IndexedDB, so a cached page shell is enough to open any saved plan
+// and switch to its backup routes without a connection. API calls are never cached.
+//
+// Maps: the app's own Korea map (/map/korea.pmtiles, ~7MB) is downloaded once at install and
+// answers the map's byte-range requests, so a real base map (major roads, railways, coastline,
+// place names) shows even with no connection. Online map tiles are cached as they are viewed.
+
+// Keep in sync with KOREA_TILES_VERSION in src/components/map/style.ts; bump both when rebuilding
+// korea.pmtiles. Old versions are removed automatically.
+const KOREA_TILES_VERSION = "2026-10-21";
+const KOREA_TILES_PATH = "/map/korea.pmtiles";
+const KOREA_TILES = `${KOREA_TILES_PATH}?v=${KOREA_TILES_VERSION}`;
+const KOREA_TILES_ETAG = `"korea-${KOREA_TILES_VERSION}"`;
+
+const CACHE = "ktq-shell-v5"; // page shell and small /map/ assets
+const STATIC_CACHE = "ktq-static-v1"; // hashed build chunks and the MapLibre worker
+const MAP_CACHE = "ktq-map-v2"; // online map tiles, styles, glyphs, sprites
+const MAX_STATIC_ENTRIES = 300;
+const MAX_MAP_ENTRIES = 2000;
+// Hosts whose every GET is a map asset (TileJSON, styles, glyphs, sprites, tiles). Other hosts only
+// get their .pbf/.mvt tiles cached.
+const MAP_HOSTS = new Set(["tiles.openfreemap.org"]);
+
 const SHELL = [
   "/",
   "/new",
@@ -24,60 +37,105 @@ self.addEventListener("install", (event) => {
     caches
       .open(CACHE)
       .then((cache) => cache.addAll(SHELL))
+      // Pages keep being served by the network (or the previous worker) while this downloads.
+      .then(() => cacheKoreaTiles())
       .then(() => self.skipWaiting()),
   );
 });
 
 self.addEventListener("activate", (event) => {
-  const keep = new Set([CACHE, MAP_CACHE]);
+  const keep = new Set([CACHE, STATIC_CACHE, MAP_CACHE]);
   event.waitUntil(
     caches
       .keys()
       .then((keys) => Promise.all(keys.filter((key) => !keep.has(key)).map((key) => caches.delete(key))))
-      .then(() => self.clients.claim())
-      .then(cacheKoreaTiles),
+      .then(dropOldKoreaTiles)
+      .then(() => Promise.all([trim(STATIC_CACHE, MAX_STATIC_ENTRIES), trim(MAP_CACHE, MAX_MAP_ENTRIES)]))
+      .then(() => self.clients.claim()),
   );
 });
 
-async function cacheKoreaTiles() {
+/** Keep only the newest `max` entries (keys() keeps insertion order, oldest first). */
+async function trim(name, max) {
+  const cache = await caches.open(name);
+  const keys = await cache.keys();
+  await Promise.all(keys.slice(0, Math.max(0, keys.length - max)).map((k) => cache.delete(k)));
+}
+
+// --- bundled Korea map (PMTiles) --------------------------------------------------------------
+
+let koreaDownload = null; // one in-flight download per worker lifetime
+let koreaBlob = null;
+
+function cacheKoreaTiles() {
+  koreaDownload ??= (async () => {
+    const cache = await caches.open(CACHE);
+    if (await cache.match(KOREA_TILES)) return;
+    try {
+      const response = await fetch(KOREA_TILES);
+      if (response.status === 200) await cache.put(KOREA_TILES, response);
+    } catch {
+      // offline right now; the next install or map view tries again
+    }
+  })().finally(() => {
+    koreaDownload = null;
+  });
+  return koreaDownload;
+}
+
+async function dropOldKoreaTiles() {
   const cache = await caches.open(CACHE);
-  if (await cache.match(KOREA_TILES)) return;
-  try {
-    const response = await fetch(KOREA_TILES);
-    if (response.status === 200) await cache.put(KOREA_TILES, response);
-  } catch {
-    // offline right now; the next activation or map view tries again
+  for (const request of await cache.keys()) {
+    const url = new URL(request.url);
+    if (url.pathname === KOREA_TILES_PATH && url.pathname + url.search !== KOREA_TILES) {
+      await cache.delete(request);
+    }
   }
 }
 
-/** Serve PMTiles byte ranges from the cached file (Cache API cannot store 206 responses). */
+/** Serve PMTiles byte ranges from the cached file (the Cache API cannot store 206 responses). */
 async function koreaTiles(event) {
   const { request } = event;
-  const cached = await caches.match(KOREA_TILES, { cacheName: CACHE });
-  if (!cached) {
+  const url = new URL(request.url);
+  if (url.pathname + url.search !== KOREA_TILES) return fetch(request); // another version
+  koreaBlob ??= caches
+    .match(KOREA_TILES, { cacheName: CACHE })
+    .then((cached) => cached?.blob() ?? null)
+    .then((blob) => {
+      if (!blob) koreaBlob = null; // not cached yet: ask again next time
+      return blob;
+    });
+  const blob = await koreaBlob;
+  if (!blob) {
     event.waitUntil(cacheKoreaTiles());
     return fetch(request);
   }
-  const range = /bytes=(\d+)-(\d*)/.exec(request.headers.get("range") ?? "");
-  if (!range) return cached;
-  const blob = await cached.blob();
-  const start = Number(range[1]);
-  const end = range[2] ? Math.min(Number(range[2]), blob.size - 1) : blob.size - 1;
-  const headers = new Headers({
-    "Content-Type": "application/octet-stream",
-    "Content-Range": `bytes ${start}-${end}/${blob.size}`,
-    "Content-Length": String(end - start + 1),
+  const size = blob.size;
+  const header = request.headers.get("range");
+  const headers = { "Content-Type": "application/octet-stream", ETag: KOREA_TILES_ETAG };
+  if (!header) return new Response(blob, { status: 200, headers });
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  let start = m && m[1] !== "" ? Number(m[1]) : NaN;
+  let end = m && m[2] !== "" ? Number(m[2]) : size - 1;
+  if (m && m[1] === "" && m[2] !== "") {
+    start = Math.max(0, size - Number(m[2])); // suffix range: the last N bytes
+    end = size - 1;
+  }
+  end = Math.min(end, size - 1);
+  if (!m || !Number.isFinite(start) || start > end || start >= size) {
+    return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
+  }
+  return new Response(blob.slice(start, end + 1), {
+    status: 206,
+    headers: {
+      ...headers,
+      "Content-Range": `bytes ${start}-${end}/${size}`,
+      "Content-Length": String(end - start + 1),
+    },
   });
-  const etag = cached.headers.get("ETag");
-  if (etag) headers.set("ETag", etag);
-  return new Response(blob.slice(start, end + 1), { status: 206, headers });
 }
 
-/** Vector tiles, glyphs, sprites and style documents from any map host (OpenFreeMap by default). */
-function isMapAsset(url) {
-  const p = url.pathname;
-  return /\.(pbf|mvt)$/.test(p) || p.includes("/fonts/") || p.includes("/sprites/") || p.includes("/styles/");
-}
+// --- routing ----------------------------------------------------------------------------------
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
@@ -85,26 +143,23 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
 
   if (url.origin !== self.location.origin) {
-    if (!isMapAsset(url)) return;
-    // Styles change rarely but do change; tiles are immutable per URL.
-    event.respondWith(url.pathname.includes("/styles/") ? mapNetworkFirst(request) : mapCacheFirst(request));
+    const tile = /\.(pbf|mvt)$/.test(url.pathname);
+    if (tile) event.respondWith(mapCacheFirst(request));
+    else if (MAP_HOSTS.has(url.hostname)) event.respondWith(mapNetworkFirst(request));
     return;
   }
   if (url.pathname.startsWith("/api/")) return;
-  if (url.pathname === KOREA_TILES) {
+  if (url.pathname === KOREA_TILES_PATH) {
     event.respondWith(koreaTiles(event));
     return;
   }
 
   if (request.mode === "navigate") {
     event.respondWith(networkFirst(request, url.pathname));
-  } else if (
-    url.pathname.startsWith("/_next/static/") ||
-    url.pathname.startsWith("/icons/") ||
-    url.pathname.startsWith("/maplibre/") ||
-    url.pathname.startsWith("/map/")
-  ) {
-    event.respondWith(cacheFirst(request));
+  } else if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/maplibre/")) {
+    event.respondWith(cacheFirst(request, STATIC_CACHE));
+  } else if (url.pathname.startsWith("/icons/") || url.pathname.startsWith("/map/")) {
+    event.respondWith(cacheFirst(request, CACHE));
   }
 });
 
@@ -120,8 +175,8 @@ async function networkFirst(request, pathname) {
   }
 }
 
-async function cacheFirst(request) {
-  const cache = await caches.open(CACHE);
+async function cacheFirst(request, name) {
+  const cache = await caches.open(name);
   const cached = await cache.match(request);
   if (cached) return cached;
   const response = await fetch(request);
@@ -134,11 +189,8 @@ let mapPuts = 0;
 async function rememberMapAsset(request, response) {
   const cache = await caches.open(MAP_CACHE);
   await cache.put(request, response);
-  if (++mapPuts % 100 === 0) {
-    // Oldest first: keys() keeps insertion order.
-    const keys = await cache.keys();
-    await Promise.all(keys.slice(0, Math.max(0, keys.length - MAX_MAP_ENTRIES)).map((k) => cache.delete(k)));
-  }
+  // Trim on the first write of each worker lifetime, then every 100 writes.
+  if (mapPuts++ % 100 === 0) await trim(MAP_CACHE, MAX_MAP_ENTRIES);
 }
 
 async function mapCacheFirst(request) {

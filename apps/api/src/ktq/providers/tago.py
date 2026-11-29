@@ -37,6 +37,7 @@ SUBURBS = "SuburbsBusInfoService"
 
 LIST_TTL_S = 30 * 24 * 3600
 SCHEDULE_TTL_S = 6 * 3600
+MAX_DAYS_AHEAD = 60
 HIGH_SPEED_GRADES = ("KTX", "SRT")
 
 
@@ -196,6 +197,10 @@ class TagoTimetable:
         return self._today or datetime.now(KST).date()
 
     async def runs(self, ride: Ride, day: date) -> list[Run] | None:
+        # TAGO는 가까운 날짜의 시간표만 준다. 먼 날짜를 묻지 않아야 요청마다 날짜를 바꿔 호출 한도를
+        # 소진하는 일도 막는다 (그 밖의 날짜는 합성 시간표로).
+        if not self.today() <= day <= self.today() + timedelta(days=MAX_DAYS_AHEAD):
+            return None
         mode = ride.service.mode
         if mode in (Mode.TRAIN_HIGH_SPEED, Mode.TRAIN_NORMAL):
             directory = await self.tago.train_stations()

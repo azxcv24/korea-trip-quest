@@ -97,7 +97,8 @@ def build_services(settings: Settings) -> Services:
     if settings.odsay_api_key and client is not None:
         providers.append(OdsayProvider(client, settings.odsay_api_key, settings.city_route_max_km))
         sources.append(SourceInfo(id="odsay", label="ODsay 도시 내 경로", role="city", live=True))
-    if settings.tmap_app_key and client is not None:
+    # TMAP 무료 한도는 하루 10건이라 ODsay가 없을 때만 쓴다
+    if settings.tmap_app_key and not settings.odsay_api_key and client is not None:
         providers.append(TmapProvider(client, settings.tmap_app_key, settings.city_route_max_km))
         sources.append(SourceInfo(id="tmap", label="TMAP 대중교통 경로", role="city", live=True))
 

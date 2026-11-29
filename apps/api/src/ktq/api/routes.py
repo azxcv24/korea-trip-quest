@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from ktq.domain.constraints import PRESETS, ConstraintPreset
-from ktq.domain.models import Mode, Place, Plan, ReplanRequest, TripRequest
+from ktq.domain.models import Latitude, Longitude, Mode, Place, Plan, ReplanRequest, TripRequest
 from ktq.planner.engine import Planner, PlanningError
 from ktq.planner.themes import THEMES, Theme
 from ktq.providers.registry import Services, SourceInfo
@@ -43,8 +43,8 @@ class ReplanBody(BaseModel):
 
 class SelectBackupBody(BaseModel):
     plan: Plan
-    segment_index: int
-    itinerary_id: str
+    segment_index: int = Field(ge=0)
+    itinerary_id: str = Field(max_length=64)
 
 
 @router.get("/health")
@@ -99,11 +99,11 @@ async def select_backup(body: SelectBackupBody, planner: PlannerDep) -> Plan:
 
 class ShapeLeg(BaseModel):
     mode: Mode
-    path: list[tuple[float, float]] = Field(min_length=2, max_length=500)
+    path: list[tuple[Latitude, Longitude]] = Field(min_length=2, max_length=500)
 
 
 class ShapesRequest(BaseModel):
-    legs: list[ShapeLeg] = Field(max_length=40)
+    legs: list[ShapeLeg] = Field(max_length=30)
 
 
 class ShapesResponse(BaseModel):

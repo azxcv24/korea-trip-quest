@@ -10,7 +10,7 @@ the old straight-line estimate.
 
     uv run --with scipy --with shapely python scripts/build_network_shapes.py <overture-dir> src/ktq/network/shapes.json.gz
 
-<overture-dir> holds segment.geojsonl (web/scripts/extract-overture-korea.py) and local.geojsonl
+<overture-dir> holds segment.geojsonl (apps/web/scripts/extract-overture-korea.py) and local.geojsonl
 (scripts/extract_local_streets.py). Data © OpenStreetMap contributors, Overture Maps (ODbL).
 """
 

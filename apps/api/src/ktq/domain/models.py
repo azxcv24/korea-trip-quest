@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from datetime import datetime, time
 from enum import StrEnum
+from typing import Annotated
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, computed_field, model_validator
+from pydantic import AfterValidator, BaseModel, Field, computed_field, model_validator
 
 from ktq.timeutil import as_kst
 
@@ -43,16 +44,33 @@ def weakest_timing(timings: list[Timing]) -> Timing:
     return max(timings, key=_TIMING_RANK.__getitem__, default=Timing.ESTIMATED)
 
 
+# 공개 API 입력 한도: 큰 요청 하나가 서버를 붙잡거나 외부 API 호출 한도를 다 쓰지 않도록
+MAX_WAYPOINTS = 30
+MAX_SEGMENTS = 40
+MAX_PATH_POINTS = 5000
+
+
+def _sane_datetime(value: datetime) -> datetime:
+    if not 2000 <= value.year <= 2100:
+        raise ValueError("날짜는 2000년부터 2100년 사이여야 합니다")
+    return value
+
+
+SaneDatetime = Annotated[datetime, AfterValidator(_sane_datetime)]
+Latitude = Annotated[float, Field(ge=-90, le=90)]
+Longitude = Annotated[float, Field(ge=-180, le=180)]
+
+
 def new_id() -> str:
     return uuid4().hex[:12]
 
 
 class Place(BaseModel):
-    name: str
-    lat: float = Field(ge=-90, le=90)
-    lng: float = Field(ge=-180, le=180)
-    region: str | None = None
-    tags: list[str] = Field(default_factory=list)
+    name: str = Field(max_length=200)
+    lat: Latitude
+    lng: Longitude
+    region: str | None = Field(None, max_length=100)
+    tags: list[str] = Field(default_factory=list, max_length=20)
 
 
 class Leg(BaseModel):
@@ -63,12 +81,14 @@ class Leg(BaseModel):
     )
     origin: Place
     destination: Place
-    depart_at: datetime
-    arrive_at: datetime
+    depart_at: SaneDatetime
+    arrive_at: SaneDatetime
     distance_m: int = 0
     fare_krw: int | None = None
     stop_count: int | None = None
-    path: list[tuple[float, float]] = Field(default_factory=list, description="(lat, lng) 목록")
+    path: list[tuple[Latitude, Longitude]] = Field(
+        default_factory=list, max_length=MAX_PATH_POINTS, description="(lat, lng) 목록"
+    )
     timing: Timing = Timing.ESTIMATED
     shaped: bool = Field(
         False, description="path가 실제 도로·보행로 모양인지 (아니면 정류장 사이 직선)"
@@ -83,7 +103,7 @@ class Leg(BaseModel):
 class Itinerary(BaseModel):
     id: str = Field(default_factory=new_id)
     provider: str
-    legs: list[Leg] = Field(min_length=1)
+    legs: list[Leg] = Field(min_length=1, max_length=60)
     quoted_fare_krw: int | None = Field(
         None, description="제공자가 계산한 총요금 (환승 할인 반영). 없으면 구간 요금의 합"
     )
@@ -151,10 +171,12 @@ class Itinerary(BaseModel):
 
 class Constraints(BaseModel):
     allowed_modes: set[Mode] = Field(default_factory=lambda: set(TRANSIT_MODES))
-    max_walk_m: int = Field(1500, ge=0, description="도보 구간 하나의 최대 거리")
-    max_transfers: int | None = Field(None, ge=0, description="구간당 최대 환승 횟수")
-    max_segment_minutes: int | None = Field(None, gt=0, description="구간당 최대 소요 시간")
-    min_transfer_minutes: int = Field(5, ge=0, description="환승 최소 여유 시간")
+    max_walk_m: int = Field(1500, ge=0, le=20_000, description="도보 구간 하나의 최대 거리")
+    max_transfers: int | None = Field(None, ge=0, le=10, description="구간당 최대 환승 횟수")
+    max_segment_minutes: int | None = Field(
+        None, gt=0, le=7 * 24 * 60, description="구간당 최대 소요 시간"
+    )
+    min_transfer_minutes: int = Field(5, ge=0, le=240, description="환승 최소 여유 시간")
     day_start: time = Field(time(7, 0), description="하루 이동 시작 가능 시각")
     day_end: time = Field(time(22, 0), description="하루 이동 종료 시각")
 
@@ -166,17 +188,17 @@ class Constraints(BaseModel):
 
 
 class TripRequest(BaseModel):
-    title: str | None = None
-    theme_id: str | None = None
-    preset_id: str | None = None
+    title: str | None = Field(None, max_length=100)
+    theme_id: str | None = Field(None, max_length=50)
+    preset_id: str | None = Field(None, max_length=50)
     start: Place
     end: Place | None = Field(None, description="비우면 마지막 경유지에서 종료")
     round_trip: bool = False
-    waypoints: list[Place] = Field(default_factory=list)
+    waypoints: list[Place] = Field(default_factory=list, max_length=MAX_WAYPOINTS)
     optimize_order: bool = Field(True, description="경유지 방문 순서를 최적화")
-    depart_at: datetime
+    depart_at: SaneDatetime
     constraints: Constraints = Field(default_factory=Constraints)
-    stay_minutes: int = Field(60, ge=0, description="경유지마다 머무는 시간")
+    stay_minutes: int = Field(60, ge=0, le=24 * 60, description="경유지마다 머무는 시간")
     backups_per_segment: int = Field(2, ge=0, le=5)
 
 
@@ -190,9 +212,9 @@ class Segment(BaseModel):
     index: int
     origin: Place
     destination: Place
-    earliest_depart_at: datetime
+    earliest_depart_at: SaneDatetime
     primary: Itinerary | None = None
-    backups: list[Itinerary] = Field(default_factory=list)
+    backups: list[Itinerary] = Field(default_factory=list, max_length=5)
     status: SegmentStatus = SegmentStatus.PLANNED
     overnight_before: bool = False
     notes: list[str] = Field(default_factory=list)
@@ -208,16 +230,19 @@ class Disruption(StrEnum):
 
 class ReplanRequest(BaseModel):
     current: Place = Field(description="지금 있는 위치")
-    now: datetime
+    now: SaneDatetime
     next_segment_index: int = Field(ge=0, description="아직 끝내지 못한 첫 구간")
     disruption: Disruption = Disruption.MANUAL
     exclude_lines: list[str] = Field(
         default_factory=list,
+        max_length=50,
         description="이용 불가 대상: 노선명(운휴), 편명(열차번호), '노선@HH:MM'(버스 한 운행편 결행)",
     )
-    skip_waypoints: list[str] = Field(default_factory=list, description="건너뛸 경유지 이름")
+    skip_waypoints: list[str] = Field(
+        default_factory=list, max_length=MAX_WAYPOINTS, description="건너뛸 경유지 이름"
+    )
     constraints: Constraints | None = Field(None, description="제약을 완화할 때만 지정")
-    note: str | None = None
+    note: str | None = Field(None, max_length=500)
 
 
 class ReplanRecord(BaseModel):
@@ -233,8 +258,13 @@ class Plan(BaseModel):
     version: int = 1
     created_at: datetime
     request: TripRequest
-    segments: list[Segment]
-    history: list[ReplanRecord] = Field(default_factory=list)
+    segments: list[Segment] = Field(max_length=MAX_SEGMENTS)
+    history: list[ReplanRecord] = Field(default_factory=list, max_length=500)
+    excluded: list[str] = Field(
+        default_factory=list,
+        max_length=200,
+        description="재계획 때 이용 불가로 지정한 노선·편 (이후 재계획·백업 전환에도 계속 뺀다)",
+    )
 
     @computed_field
     @property

@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
+from pydantic import ValidationError
 
 from ktq.domain.models import Place
 from ktq.providers.http import UpstreamError, request_json
@@ -47,7 +48,10 @@ def to_place(doc: dict[str, Any]) -> Place | None:
         tags.append(str(code))
     if (region or "").startswith("제주") or any(c in address for c in _ISLAND_COUNTIES):
         tags.append("island")
-    return Place(name=name, lat=lat, lng=lng, region=region, tags=tags)
+    try:
+        return Place(name=name, lat=lat, lng=lng, region=region, tags=tags)
+    except ValidationError:
+        return None  # 좌표·이름이 이상한 결과는 버린다
 
 
 class KakaoLocal:

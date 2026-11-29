@@ -55,17 +55,21 @@ export default function TripView() {
 
   // Real street shapes for walking/bus legs: the open segment first, then the rest in the
   // background. Saved into the plan, so the map keeps them offline.
+  // planRef always holds the newest plan (commit() updates it synchronously), so a shape result that
+  // arrives late is applied on top of whatever the traveller changed meanwhile.
   const planRef = useRef<Plan | null>(null);
+  const expandedRef = useRef(expanded);
   useEffect(() => {
     planRef.current = plan;
-  }, [plan]);
+    expandedRef.current = expanded;
+  }, [plan, expanded]);
   const planId = plan?.id;
   const planVersion = plan?.version;
   useEffect(() => {
     const start = planRef.current;
     if (!start || !online) return;
     let cancelled = false;
-    const first = expanded ?? currentSegmentIndex(start);
+    const first = expandedRef.current ?? currentSegmentIndex(start);
     const order = [...new Set([first, ...start.segments.map((s) => s.index)])];
     void (async () => {
       for (const index of order) {
@@ -76,6 +80,7 @@ export default function TripView() {
         } catch {
           return; // API unreachable: keep straight lines
         }
+        if (cancelled) return; // left the trip (or it was replaced): don't write it back
         const latest = planRef.current;
         if (!latest || latest.id !== start.id || !patches.length) continue;
         const next = applyShapes(latest, patches);
@@ -87,7 +92,7 @@ export default function TripView() {
     return () => {
       cancelled = true;
     };
-  }, [planId, planVersion, expanded, online]);
+  }, [planId, planVersion, online]);
 
   useEffect(() => {
     if (!toast) return;
@@ -99,6 +104,7 @@ export default function TripView() {
   const markers = useMemo(() => (plan ? planMarkers(plan) : []), [plan]);
 
   const commit = useCallback(async (next: Plan, message?: string) => {
+    planRef.current = next;
     setPlan(next);
     await savePlan(next);
     if (message) setToast(message);

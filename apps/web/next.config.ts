@@ -18,6 +18,11 @@ const nextConfig: NextConfig = {
         headers: [
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          // No framing (clickjacking). A full CSP would need nonces for Next's inline scripts.
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          // "현재 위치" needs geolocation on this site only; nothing else is used.
+          { key: "Permissions-Policy", value: "geolocation=(self), camera=(), microphone=(), payment=()" },
         ],
       },
       {

@@ -34,8 +34,12 @@ export function localize(style: StyleSpecification): StyleSpecification {
   };
 }
 
-/** Bundled Korea vector tiles (Overture Maps / OpenStreetMap): see scripts/build-korea-tiles.py. */
-export const KOREA_TILES_PATH = "/map/korea.pmtiles";
+/**
+ * Bundled Korea vector tiles (Overture Maps / OpenStreetMap): see scripts/build-korea-tiles.py.
+ * Keep the version in sync with KOREA_TILES_VERSION in public/sw.js; bump both when rebuilding.
+ */
+export const KOREA_TILES_VERSION = "2026-10-21";
+export const KOREA_TILES_PATH = `/map/korea.pmtiles?v=${KOREA_TILES_VERSION}`;
 
 const OSM_ATTRIBUTION =
   '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a> · <a href="https://overturemaps.org">Overture Maps</a>';
