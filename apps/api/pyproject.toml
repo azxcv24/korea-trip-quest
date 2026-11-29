@@ -3,7 +3,7 @@ name = "korea-trip-quest-api"
 version = "0.1.0"
 description = "Constraint-aware trip planner API over Korean transit providers"
 authors = [
-    { name = "azxcv24", email = "jeon@bokwang.dev" }
+    { name = "azxcv24" }
 ]
 requires-python = ">=3.12"
 dependencies = [
