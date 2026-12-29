@@ -2,25 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { loadKakao } from "@/lib/kakao";
+
 import { markerHtml } from "./markers";
 import type { MapViewProps } from "./types";
-
-let sdk: Promise<void> | null = null;
-
-function loadSdk(appKey: string): Promise<void> {
-  sdk ??= new Promise<void>((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${encodeURIComponent(appKey)}&autoload=false`;
-    script.async = true;
-    script.onload = () => kakao.maps.load(() => resolve());
-    script.onerror = () => {
-      sdk = null;
-      reject(new Error("카카오 지도를 불러오지 못했어요"));
-    };
-    document.head.appendChild(script);
-  });
-  return sdk;
-}
 
 export default function KakaoMap({
   lines,
@@ -38,7 +23,7 @@ export default function KakaoMap({
 
   useEffect(() => {
     let cancelled = false;
-    loadSdk(appKey).then(
+    loadKakao(appKey).then(
       () => {
         if (cancelled || !container.current) return;
         const center = new kakao.maps.LatLng(36.4, 127.9);

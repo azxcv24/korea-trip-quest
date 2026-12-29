@@ -52,3 +52,25 @@ declare namespace kakao.maps {
     setMap(map: Map | null): void;
   }
 }
+
+declare namespace kakao.maps.services {
+  const Status: { OK: string; ZERO_RESULT: string; ERROR: string };
+
+  interface PlaceResult {
+    place_name: string;
+    x: string;
+    y: string;
+    address_name?: string;
+    road_address_name?: string;
+    category_group_code?: string;
+  }
+
+  class Places {
+    constructor();
+    keywordSearch(
+      keyword: string,
+      callback: (data: PlaceResult[], status: string) => void,
+      options?: { size?: number; page?: number },
+    ): void;
+  }
+}
