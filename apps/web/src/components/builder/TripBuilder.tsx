@@ -177,7 +177,7 @@ export default function TripBuilder() {
 
         {loadError && (
           <div className="mt-3">
-            <Alert tone="error">API 서버에 연결할 수 없어요 — {loadError}</Alert>
+            <Alert tone="error">테마와 제약 목록을 불러오지 못했어요 — {loadError}</Alert>
           </div>
         )}
 

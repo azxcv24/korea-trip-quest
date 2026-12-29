@@ -14,12 +14,14 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { Protocol } from "pmtiles";
 import { useEffect, useRef, useState } from "react";
 
+import { BASE_PATH } from "@/lib/paths";
+
 import { markerHtml } from "./markers";
 import { fallbackStyle, loadStyle } from "./style";
 import type { MapLine, MapViewProps } from "./types";
 
 // Copied into public/ by scripts/copy-maplibre-worker.mjs (bundlers don't emit v6's worker file).
-setWorkerUrl(`/maplibre/maplibre-gl-worker.mjs?v=${getVersion()}`);
+setWorkerUrl(`${BASE_PATH}/maplibre/maplibre-gl-worker.mjs?v=${getVersion()}`);
 // The bundled Korea base map is a single PMTiles file read with HTTP range requests.
 addProtocol("pmtiles", new Protocol().tile);
 

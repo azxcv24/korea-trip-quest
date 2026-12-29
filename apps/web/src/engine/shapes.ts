@@ -25,6 +25,7 @@ const MAX_POINTS = 1500;
 const FAILURES_BEFORE_PAUSE = 3;
 const KOREA_BOUNDS = [32.5, 124.0, 39.5, 132.0] as const; // 남, 서, 북, 동
 const PAUSE_MS = 600_000;
+const PAUSED = Symbol("paused");
 
 function haversineM(a: LatLng, b: LatLng): number {
   const p1 = radians(a[0]);
@@ -113,12 +114,16 @@ export class OsrmRouter {
     let data: unknown;
     try {
       data = await this.gate(() =>
-        requestJson("osrm", `${base.replace(/\/+$/, "")}/route/v1/${profile === "foot" ? "foot" : "driving"}/${coords}`, {
-          params: { overview: "full", geometries: "geojson", steps: "false" },
-          jsonErrors: true,
-          fetch: this.fetchImpl,
-        }),
+        // 기다리는 사이 서버가 쉬기 시작했으면 묻지 않는다
+        this.available
+          ? requestJson("osrm", `${base.replace(/\/+$/, "")}/route/v1/${profile === "foot" ? "foot" : "driving"}/${coords}`, {
+              params: { overview: "full", geometries: "geojson", steps: "false" },
+              jsonErrors: true,
+              fetch: this.fetchImpl,
+            })
+          : Promise.resolve(PAUSED),
       );
+      if (data === PAUSED) return null;
     } catch (e) {
       if (!(e instanceof UpstreamError)) throw e;
       this.failures += 1;

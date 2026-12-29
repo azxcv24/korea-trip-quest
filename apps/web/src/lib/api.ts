@@ -1,16 +1,26 @@
-import type {
-  ConstraintPreset,
-  Health,
-  Mode,
-  Place,
-  Plan,
-  ReplanRequest,
-  Theme,
-  TripRequest,
-} from "./types";
+// The app's data layer. Planning used to be a server API; it now runs entirely in the browser
+// (src/engine), with the traveller's own keys. The interface (JSON in, JSON out) is unchanged, so
+// stored plans keep working.
+
+import { PRESETS } from "@/engine/constraints";
+import {
+  ValidationError,
+  constraintsToJson,
+  placeToJson,
+  planFromJson,
+  planToJson,
+  replanFromJson,
+  tripFromJson,
+} from "@/engine/models";
+import { PlanningError } from "@/engine/planner";
+import { THEMES } from "@/engine/themes";
+
+import { getServices } from "./engine";
+import type { ConstraintPreset, Health, Mode, Place, Plan, ReplanRequest, Theme, TripRequest } from "./types";
 
 export class ApiError extends Error {
   constructor(
+    /** 422: the request itself is wrong (bad input, no such backup); 500: something failed */
     readonly status: number,
     message: string,
   ) {
@@ -18,27 +28,14 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/api${path}`, {
-    method: body === undefined ? "GET" : "POST",
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (!res.ok) {
-    throw new ApiError(res.status, await errorMessage(res));
-  }
-  return (await res.json()) as T;
-}
-
-async function errorMessage(res: Response): Promise<string> {
+async function run<T>(job: () => Promise<T>): Promise<T> {
   try {
-    const { detail } = (await res.json()) as { detail?: unknown };
-    if (typeof detail === "string") return detail;
-    if (Array.isArray(detail)) return detail.map((d: { msg?: string }) => d.msg).join(", ");
-  } catch {
-    // non-JSON error body (e.g. proxy error page)
+    return await job();
+  } catch (e) {
+    if (e instanceof ValidationError || e instanceof PlanningError) throw new ApiError(422, e.message);
+    console.error(e);
+    throw new ApiError(500, e instanceof Error ? `계획을 만들지 못했어요: ${e.message}` : "계획을 만들지 못했어요");
   }
-  return res.status >= 500 ? "서버에 연결할 수 없어요" : `요청을 처리하지 못했어요 (${res.status})`;
 }
 
 export interface ShapesResult {
@@ -47,20 +44,44 @@ export interface ShapesResult {
   paths: ([number, number][] | null)[];
 }
 
+const presets = (): ConstraintPreset[] =>
+  PRESETS.map((p) => ({ ...p, constraints: constraintsToJson(p.constraints) as ConstraintPreset["constraints"] }));
+
+const themes = (): Theme[] => THEMES.map((t) => ({ ...t, places: t.places.map(placeToJson) }));
+
 export const api = {
   shapes: (legs: { mode: Mode; path: [number, number][] }[]) =>
-    request<ShapesResult>("/shapes", { legs }),
-  health: () => request<Health>("/health"),
-  presets: () => request<ConstraintPreset[]>("/presets"),
-  themes: () => request<Theme[]>("/themes"),
-  places: (q: string) => request<Place[]>(`/places?q=${encodeURIComponent(q)}`),
-  createPlan: (trip: TripRequest) => request<Plan>("/plans", trip),
+    run(async (): Promise<ShapesResult> => {
+      const { shaper } = await getServices();
+      const paths = await shaper.shapeMany(legs);
+      return { available: shaper.available, paths };
+    }),
+  health: () =>
+    run(async (): Promise<Health> => {
+      const s = await getServices();
+      return { status: "ok", providers: s.planner.providers.map((p) => p.name), sources: s.sources };
+    }),
+  presets: async () => presets(),
+  themes: async () => themes(),
+  places: (q: string) =>
+    run(async (): Promise<Place[]> => {
+      if (!q.trim()) return [];
+      const { places } = await getServices();
+      return (await places.search(q.slice(0, 100), 10)).map(placeToJson);
+    }),
+  createPlan: (trip: TripRequest) =>
+    run(async () => {
+      const { planner } = await getServices();
+      return planToJson(await planner.build(tripFromJson(trip))) as Plan;
+    }),
   replan: (plan: Plan, replan: ReplanRequest) =>
-    request<Plan>("/plans/replan", { plan, request: replan }),
+    run(async () => {
+      const { planner } = await getServices();
+      return planToJson(await planner.replan(planFromJson(plan), replanFromJson(replan))) as Plan;
+    }),
   selectBackup: (plan: Plan, segmentIndex: number, itineraryId: string) =>
-    request<Plan>("/plans/select-backup", {
-      plan,
-      segment_index: segmentIndex,
-      itinerary_id: itineraryId,
+    run(async () => {
+      const { planner } = await getServices();
+      return planToJson(await planner.selectBackup(planFromJson(plan), segmentIndex, itineraryId)) as Plan;
     }),
 };

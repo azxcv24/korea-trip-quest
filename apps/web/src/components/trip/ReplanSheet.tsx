@@ -59,7 +59,6 @@ function ReplanForm({ plan, currentIndex, online, busy, onSubmit, onSelectBackup
   const [relaxTo, setRelaxTo] = useState("");
 
   useEffect(() => {
-    if (!online) return;
     let cancelled = false;
     api.presets().then(
       (list) => !cancelled && setPresets(list),
@@ -68,7 +67,7 @@ function ReplanForm({ plan, currentIndex, online, busy, onSubmit, onSelectBackup
     return () => {
       cancelled = true;
     };
-  }, [online]);
+  }, []);
 
   const current = where === "origin" ? origin : other;
   const toggle = (list: string[], value: string) =>
@@ -219,10 +218,10 @@ function ReplanForm({ plan, currentIndex, online, busy, onSubmit, onSelectBackup
       <div className="sticky bottom-0 -mx-5 border-t border-zinc-200 bg-white px-5 pt-3 pb-safe dark:border-zinc-800 dark:bg-zinc-900">
         {!online && (
           <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">
-            <WifiOff className="size-4 shrink-0" />새 경로 탐색은 온라인에서만 돼요. 위 백업 경로로 전환해 보세요.
+            <WifiOff className="size-4 shrink-0" />오프라인이라 실제 시간표 대신 내장 노선망과 모의 시각으로 다시 계획해요.
           </p>
         )}
-        <Button size="lg" className="w-full" onClick={submit} disabled={!online || busy || !current}>
+        <Button size="lg" className="w-full" onClick={submit} disabled={busy || !current}>
           남은 일정 다시 계획하기
         </Button>
       </div>

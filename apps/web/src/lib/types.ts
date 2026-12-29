@@ -115,6 +115,8 @@ export interface Plan {
   request: TripRequest;
   segments: Segment[];
   history: ReplanRecord[];
+  /** 재계획 때 이용 불가로 지정한 노선·편 (이후 재계획·백업 전환에도 계속 뺀다) */
+  excluded?: string[];
   arrive_at: string | null;
   total_fare_krw: number;
   warnings: string[];

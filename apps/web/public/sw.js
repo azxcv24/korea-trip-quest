@@ -1,5 +1,9 @@
-// Offline support. Plans live in IndexedDB, so a cached page shell is enough to open any saved plan
-// and switch to its backup routes without a connection. API calls are never cached.
+// Offline support. Plans live in IndexedDB and the planner runs in the page, so a cached page shell
+// (plus the network geometry file) is enough to open any saved plan, switch to its backup routes and
+// even replan without a connection. Calls to outside APIs are never cached here.
+//
+// The site may live under a sub-path (GitHub Pages: /<repository>/); every path below is relative
+// to the scope this worker was registered with.
 //
 // Maps: the app's own Korea map (/map/korea.pmtiles, ~7MB) is downloaded once at install and
 // answers the map's byte-range requests, so a real base map (major roads, railways, coastline,
@@ -7,12 +11,13 @@
 
 // Keep in sync with KOREA_TILES_VERSION in src/components/map/style.ts; bump both when rebuilding
 // korea.pmtiles. Old versions are removed automatically.
+const BASE = new URL(self.registration.scope).pathname.replace(/\/$/, "");
 const KOREA_TILES_VERSION = "2026-10-21";
-const KOREA_TILES_PATH = "/map/korea.pmtiles";
+const KOREA_TILES_PATH = `${BASE}/map/korea.pmtiles`;
 const KOREA_TILES = `${KOREA_TILES_PATH}?v=${KOREA_TILES_VERSION}`;
 const KOREA_TILES_ETAG = `"korea-${KOREA_TILES_VERSION}"`;
 
-const CACHE = "ktq-shell-v5"; // page shell and small /map/ assets
+const CACHE = "ktq-shell-v6"; // page shell, small /map/ assets and the network geometry
 const STATIC_CACHE = "ktq-static-v1"; // hashed build chunks and the MapLibre worker
 const MAP_CACHE = "ktq-map-v2"; // online map tiles, styles, glyphs, sprites
 const MAX_STATIC_ENTRIES = 300;
@@ -23,14 +28,16 @@ const MAP_HOSTS = new Set(["tiles.openfreemap.org"]);
 
 const SHELL = [
   "/",
-  "/new",
-  "/trip",
+  "/new/",
+  "/trip/",
+  "/settings/",
   "/manifest.webmanifest",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/map/korea-base.geojson",
   "/map/fonts/Noto Sans Regular/0-255.pbf",
-];
+  "/network/shapes.json.gz",
+].map((path) => BASE + path);
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -148,7 +155,6 @@ self.addEventListener("fetch", (event) => {
     else if (MAP_HOSTS.has(url.hostname)) event.respondWith(mapNetworkFirst(request));
     return;
   }
-  if (url.pathname.startsWith("/api/")) return;
   if (url.pathname === KOREA_TILES_PATH) {
     event.respondWith(koreaTiles(event));
     return;
@@ -156,22 +162,24 @@ self.addEventListener("fetch", (event) => {
 
   if (request.mode === "navigate") {
     event.respondWith(networkFirst(request, url.pathname));
-  } else if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/maplibre/")) {
+  } else if (url.pathname.startsWith(`${BASE}/_next/static/`) || url.pathname.startsWith(`${BASE}/maplibre/`)) {
     event.respondWith(cacheFirst(request, STATIC_CACHE));
-  } else if (url.pathname.startsWith("/icons/") || url.pathname.startsWith("/map/")) {
+  } else if (["/icons/", "/map/", "/network/"].some((dir) => url.pathname.startsWith(BASE + dir))) {
     event.respondWith(cacheFirst(request, CACHE));
   }
 });
 
-// Pages are keyed by path without the query, so /trip?id=anything falls back to the /trip shell.
+// Pages are keyed by path without the query, so /trip/?id=anything falls back to the /trip/ shell.
+// Paths are normalised to the trailing-slash form the static export uses.
 async function networkFirst(request, pathname) {
   const cache = await caches.open(CACHE);
+  const key = pathname.endsWith("/") || /\.[a-z0-9]+$/i.test(pathname) ? pathname : `${pathname}/`;
   try {
     const response = await fetch(request);
-    if (response.ok) cache.put(pathname, response.clone());
+    if (response.ok && !response.redirected) cache.put(key, response.clone());
     return response;
   } catch {
-    return (await cache.match(pathname)) ?? (await cache.match("/")) ?? Response.error();
+    return (await cache.match(key)) ?? (await cache.match(`${BASE}/`)) ?? Response.error();
   }
 }
 

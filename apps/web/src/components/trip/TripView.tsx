@@ -19,7 +19,6 @@ import {
   planMarkers,
   planSummary,
   planTitle,
-  swapBackupLocally,
 } from "@/lib/plan";
 import { applyShapes, shapeSegment } from "@/lib/shapes";
 import { loadPlan, savePlan } from "@/lib/storage";
@@ -133,10 +132,7 @@ export default function TripView() {
   }
 
   function selectBackup(segmentIndex: number, itineraryId: string) {
-    if (!online) {
-      void commit(swapBackupLocally(plan!, segmentIndex, itineraryId), "오프라인에서 백업 경로로 바꿨어요");
-      return;
-    }
+    // The planner runs on this device, so later segments are re-timed even offline.
     void run((p) => api.selectBackup(p, segmentIndex, itineraryId), "백업 경로로 바꾸고 이후 일정을 다시 맞췄어요");
   }
 

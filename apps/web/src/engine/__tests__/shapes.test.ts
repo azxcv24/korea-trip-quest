@@ -89,3 +89,12 @@ describe("street shapes", () => {
     expect(await s.shapeMany([{ mode: "walk", path: [SEOUL, CITY_HALL] }])).toEqual([null]);
   });
 });
+
+it("stops asking once paused, even for requests already queued", async () => {
+  const fetch = fake(503, "down");
+  const s = new Shaper(new OsrmRouter(new MemoryCache(), { car: CAR, foot: FOOT }, 2, fetch));
+  const legs = Array.from({ length: 12 }, (_, i) => ({ mode: "city_bus" as const, path: [SEOUL, [37.6 + i / 100, 127.0]] as LatLng[] }));
+  expect(await s.shapeMany(legs)).toEqual(Array(12).fill(null));
+  expect(fetch.urls.length).toBeLessThanOrEqual(5);
+  expect(s.available).toBe(false);
+});

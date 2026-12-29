@@ -1,5 +1,7 @@
 import type { MapOptions } from "maplibre-gl";
 
+import { BASE_PATH } from "@/lib/paths";
+
 type StyleSpecification = Exclude<MapOptions["style"], string | undefined>;
 type LayerSpecification = StyleSpecification["layers"][number];
 
@@ -12,7 +14,7 @@ export const STYLE_URL =
   process.env.NEXT_PUBLIC_MAP_STYLE_URL || "https://tiles.openfreemap.org/styles/liberty";
 
 /** Natural Earth 1:10m coastline and 시도 boundaries, bundled so a map always renders. */
-export const BASE_DATA_URL = "/map/korea-base.geojson";
+export const BASE_DATA_URL = `${BASE_PATH}/map/korea-base.geojson`;
 
 const STYLE_TIMEOUT_MS = 6000;
 
@@ -39,7 +41,7 @@ export function localize(style: StyleSpecification): StyleSpecification {
  * Keep the version in sync with KOREA_TILES_VERSION in public/sw.js; bump both when rebuilding.
  */
 export const KOREA_TILES_VERSION = "2026-10-21";
-export const KOREA_TILES_PATH = `/map/korea.pmtiles?v=${KOREA_TILES_VERSION}`;
+export const KOREA_TILES_PATH = `${BASE_PATH}/map/korea.pmtiles?v=${KOREA_TILES_VERSION}`;
 
 const OSM_ATTRIBUTION =
   '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a> · <a href="https://overturemaps.org">Overture Maps</a>';
@@ -55,7 +57,7 @@ const ROAD_CLASS = ["get", "class"] as const;
 export function fallbackStyle(origin: string): StyleSpecification {
   return {
     version: 8,
-    glyphs: `${origin}/map/fonts/{fontstack}/{range}.pbf`,
+    glyphs: `${origin}${BASE_PATH}/map/fonts/{fontstack}/{range}.pbf`,
     sources: {
       outline: {
         type: "geojson",

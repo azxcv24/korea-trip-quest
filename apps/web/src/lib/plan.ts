@@ -91,21 +91,3 @@ export function markSegmentDone(plan: Plan, index: number): Plan {
     segments: plan.segments.map((s) => (s.index === index ? { ...s, status: "done" } : s)),
   };
 }
-
-/** Offline fallback for backup switching: swap in place without re-timing later segments. */
-export function swapBackupLocally(plan: Plan, index: number, itineraryId: string): Plan {
-  return {
-    ...plan,
-    segments: plan.segments.map((s) => {
-      const chosen = s.backups.find((b) => b.id === itineraryId);
-      if (s.index !== index || !chosen) return s;
-      return {
-        ...s,
-        primary: chosen,
-        backups: [...(s.primary ? [s.primary] : []), ...s.backups.filter((b) => b !== chosen)],
-        status: "planned",
-        notes: [...s.notes, "오프라인에서 전환함 — 연결되면 이후 구간 시간을 다시 계획하세요"],
-      };
-    }),
-  };
-}

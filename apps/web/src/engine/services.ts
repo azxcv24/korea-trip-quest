@@ -72,6 +72,8 @@ export interface BuildOptions {
   kakaoSearch?: KeywordSearch | null;
   fetch?: Fetch;
   cityRouteMaxKm?: number;
+  /** called for every upstream failure (the planner carries on without that source) */
+  onError?: (error: ProviderError) => void;
 }
 
 const MAX_ERRORS = 20;
@@ -79,10 +81,11 @@ const MAX_ERRORS = 20;
 export function buildServices(keys: EngineKeys, opts: BuildOptions): Services {
   const errors: ProviderError[] = [];
   const report = (source: string, error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
-    errors.unshift({ source, message, at: Date.now() });
+    const entry = { source, message: error instanceof Error ? error.message : String(error), at: Date.now() };
+    errors.unshift(entry);
     errors.length = Math.min(errors.length, MAX_ERRORS);
-    console.warn(`[${source}]`, message);
+    console.warn(`[${source}]`, entry.message);
+    opts.onError?.(entry);
   };
   const network = buildNetwork(opts.paths);
   const sources: SourceInfo[] = [];

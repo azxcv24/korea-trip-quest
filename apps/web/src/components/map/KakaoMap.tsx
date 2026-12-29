@@ -12,7 +12,8 @@ export default function KakaoMap({
   markers,
   interactive = true,
   appKey,
-}: MapViewProps & { appKey: string }) {
+  onError,
+}: MapViewProps & { appKey: string; onError?: () => void }) {
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<kakao.maps.Map | null>(null);
   // Same framing rule as MapLibreMap: once the traveller moves the map, route updates don't refit.
@@ -30,13 +31,15 @@ export default function KakaoMap({
         setMap(new kakao.maps.Map(container.current, { center, level: 13 }));
       },
       (e: Error) => {
-        if (!cancelled) setError(e.message);
+        if (cancelled) return;
+        setError(e.message);
+        onError?.();
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [appKey]);
+  }, [appKey, onError]);
 
   useEffect(() => {
     if (!map) return;

@@ -1,4 +1,4 @@
-import { ArrowRight, Route } from "lucide-react";
+import { ArrowRight, KeyRound, Route } from "lucide-react";
 import Link from "next/link";
 
 import { MyTrips } from "@/components/home/MyTrips";
@@ -14,9 +14,18 @@ export default function Home() {
           </span>
           Trip Quest
         </Link>
-        <Link href="/new" className="rounded-xl px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950">
-          새 여행
-        </Link>
+        <nav className="flex items-center gap-1">
+          <Link
+            href="/settings"
+            className="flex items-center gap-1 rounded-xl px-3 py-2 text-sm font-semibold text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+          >
+            <KeyRound className="size-4" />
+            API 키
+          </Link>
+          <Link href="/new" className="rounded-xl px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950">
+            새 여행
+          </Link>
+        </nav>
       </header>
 
       <section className="mt-2 rounded-3xl bg-linear-to-br from-blue-600 to-sky-500 p-6 text-white md:p-10">

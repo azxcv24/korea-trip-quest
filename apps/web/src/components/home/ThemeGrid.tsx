@@ -22,7 +22,7 @@ export function ThemeGrid() {
     <section className="mt-10">
       <h2 className="mb-3 text-lg font-bold">테마로 시작하기</h2>
       {failed ? (
-        <Alert tone="warning">API 서버에 연결할 수 없어요. apps/api가 실행 중인지 확인하세요.</Alert>
+        <Alert tone="warning">테마 목록을 불러오지 못했어요. 페이지를 새로 고쳐 보세요.</Alert>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {themes === null
@@ -57,12 +57,16 @@ function DataSources({ health }: { health: Health }) {
   const sources = health.sources ?? [];
   const live = sources.filter((s) => s.live);
   const offline = sources.filter((s) => !s.live);
-  if (!live.length) {
+  // 경로선(OSRM)은 키 없이도 켜져 있으니, 시각·경로·검색이 실제 데이터인지로 판단한다
+  if (!live.some((s) => s.role !== "shapes")) {
     return (
       <p className="mt-4 text-xs leading-relaxed text-zinc-500">
         지금은 API 키 없이 동작합니다. 노선(철도·고속·시외버스·여객선·제주 간선버스)은 실제 노선망 기준이지만
-        <b className="font-semibold"> 시각과 요금은 모의 데이터</b>라 실제와 다릅니다. 열차·버스 시간표는 TAGO, 도시 내
-        경로는 ODsay·TMAP, 장소 검색은 카카오 키를 설정하면 실제 데이터로 바뀝니다.
+        <b className="font-semibold"> 시각과 요금은 모의 데이터</b>라 실제와 다릅니다.{" "}
+        <Link href="/settings" className="font-semibold text-blue-700 hover:underline dark:text-blue-400">
+          직접 발급한 키
+        </Link>
+        를 넣으면 열차·버스 시간표(TAGO), 도시 안 경로(ODsay·TMAP), 장소 검색(카카오)이 실제 데이터로 바뀝니다.
       </p>
     );
   }

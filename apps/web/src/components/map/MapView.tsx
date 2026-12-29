@@ -1,10 +1,11 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { useCallback, useState } from "react";
+
+import { useSettings } from "@/lib/settings";
 
 import type { MapViewProps } from "./types";
-
-const KAKAO_KEY = process.env.NEXT_PUBLIC_KAKAO_MAP_KEY;
 
 function MapPlaceholder() {
   return <div className="size-full animate-pulse bg-zinc-200 dark:bg-zinc-800" />;
@@ -19,7 +20,15 @@ const MapLibreMap = dynamic(() => import("./MapLibreMap"), {
   loading: () => <MapPlaceholder />,
 });
 
-/** OpenStreetMap vector tiles (MapLibre) by default; Kakao Maps when its JavaScript key is set. */
+/**
+ * OpenStreetMap vector tiles (MapLibre, works offline with the bundled Korea map) by default; Kakao
+ * Maps when the traveller set a Kakao JavaScript key and chose it. If Kakao cannot load (offline,
+ * the site address not registered for the key) the OpenStreetMap map takes over.
+ */
 export function MapView(props: MapViewProps) {
-  return KAKAO_KEY ? <KakaoMap {...props} appKey={KAKAO_KEY} /> : <MapLibreMap {...props} />;
+  const { kakaoJsKey, kakaoMap } = useSettings();
+  const [kakaoFailed, setKakaoFailed] = useState(false);
+  const onKakaoError = useCallback(() => setKakaoFailed(true), []);
+  if (kakaoMap && kakaoJsKey && !kakaoFailed) return <KakaoMap {...props} appKey={kakaoJsKey} onError={onKakaoError} />;
+  return <MapLibreMap {...props} />;
 }
