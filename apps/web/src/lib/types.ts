@@ -1,4 +1,4 @@
-// Mirrors apps/api/src/ktq/domain/models.py (response shapes include computed fields).
+// JSON shapes of plans as the engine (src/engine/models.ts) writes them, including computed fields.
 
 export type Mode =
   | "walk"

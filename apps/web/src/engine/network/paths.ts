@@ -1,4 +1,4 @@
-// Real paths between network stops, precomputed from OpenStreetMap (apps/api/scripts/build_network_shapes.py).
+// Real paths between network stops, precomputed from OpenStreetMap (scripts/network/build_network_shapes.py).
 //
 // rail: track geometry and length between consecutive stations · road: road geometry, length and
 // driving time between bus stops/terminals · walk: street path between nearby stations/terminals.

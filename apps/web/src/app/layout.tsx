@@ -12,6 +12,7 @@ export const metadata: Metadata = {
   applicationName: "Korea Trip Quest",
   appleWebApp: { capable: true, title: "Trip Quest", statusBarStyle: "default" },
   formatDetection: { telephone: false },
+  referrer: "strict-origin-when-cross-origin",
 };
 
 export const viewport: Viewport = {

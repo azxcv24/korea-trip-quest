@@ -299,7 +299,8 @@ export class Network {
     return [...found.values()];
   }
 
-  private get neighbours(): Map<string, [Node, number][]> {
+  /** stations within walking-transfer distance of each other, with straight-line km */
+  get neighbours(): Map<string, [Node, number][]> {
     if (this.neighbourCache) return this.neighbourCache;
     const out = new Map<string, [Node, number][]>();
     const add = (id: string, entry: [Node, number]) => {

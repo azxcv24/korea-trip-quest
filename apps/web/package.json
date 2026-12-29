@@ -5,9 +5,11 @@
   "scripts": {
     "dev": "node scripts/copy-maplibre-worker.mjs && next dev",
     "build": "node scripts/copy-maplibre-worker.mjs && next build",
-    "start": "next start",
+    "preview": "node scripts/preview.mjs",
     "lint": "eslint",
-    "typecheck": "next typegen && tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "vitest run",
+    "network:dump": "tsx scripts/dump-network.ts"
   },
   "dependencies": {
     "idb-keyval": "^6.3.0",
@@ -26,6 +28,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.3.5",
     "tailwindcss": "^4",
+    "tsx": "^4.23.16",
     "typescript": "^5",
     "vitest": "^3.2.7"
   },

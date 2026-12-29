@@ -8,7 +8,7 @@
 // - 제주 버스: 간선 201·202번(일주도로)과 급행 181·182번.
 //
 // This file is the source of truth for the network; the OpenStreetMap path builder reads it through
-// `pnpm network:dump` (see apps/api/scripts).
+// `pnpm network:dump` (see scripts/network/).
 
 import { haversineKm } from "../geo";
 import type { Mode } from "../models";
