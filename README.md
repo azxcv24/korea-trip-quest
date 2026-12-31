@@ -3,13 +3,15 @@
 [![CI](https://github.com/azxcv24/korea-trip-quest/actions/workflows/ci.yml/badge.svg)](https://github.com/azxcv24/korea-trip-quest/actions/workflows/ci.yml)
 [![Pages](https://github.com/azxcv24/korea-trip-quest/actions/workflows/pages.yml/badge.svg)](https://github.com/azxcv24/korea-trip-quest/actions/workflows/pages.yml)
 
+**바로 쓰기: <https://azxcv24.github.io/korea-trip-quest/>** — 설치 없이 브라우저에서 열고, 홈 화면에 추가하면 앱처럼 쓸 수 있다.
+
 > **English** — A planner for trips around South Korea under self-imposed transport rules
 > ("city buses only", "trains only"). It builds a multi-day plan with a primary and backup route for
 > every leg, re-plans from where you are when a bus is missed or a train is cancelled, and works
-> offline as a PWA. Routes follow real tracks and roads from OpenStreetMap. It is a static site with
-> no server: planning runs in the browser, and live timetables use each traveller's own free API keys
-> (TAGO, ODsay, TMAP, Kakao), kept in their browser only. See [docs/status.md](docs/status.md) for
-> what is real and what is still simulated.
+> offline as a PWA. Try it at <https://azxcv24.github.io/korea-trip-quest/>. Routes follow real tracks
+> and roads from OpenStreetMap. It is a static site with no server: planning runs in the browser, and
+> live timetables use each traveller's own free API keys (TAGO, ODsay, TMAP, Kakao), kept in their
+> browser only. See [docs/status.md](docs/status.md) for what is real and what is still simulated.
 
 "시내버스만으로 전국일주", "기차만으로 해안선 일주"처럼 **이동수단 제약을 걸고** 떠나는 국내 여행 플래너.
 구간마다 주 경로와 백업 경로를 미리 준비하고, 이동 중 문제가 생기면 현재 위치에서 남은 일정을 다시 계획한다.
